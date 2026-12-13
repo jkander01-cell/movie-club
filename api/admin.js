@@ -6,6 +6,7 @@
 //   skip                    pass the turn without picking a movie
 //   finalize                close voting now and record the winner
 //   resetRound              wipe this month's options and votes
+//   eraseAll                wipe picks, votes, watchlists, Letterboxd links (keeps members)
 //   deletePick { at }       remove a movie from the history
 import {
   K, redis, pipeline, parseMeta, finalize, body, send, fail, passcodeOk, cleanName, slug,
@@ -61,6 +62,15 @@ export default async function handler(req, res) {
 
       case 'finalize':
         return send(res, 200, { ok: true, pick: await finalize() });
+
+      case 'eraseAll':
+        // keeps members, turn order and theme; wipes everything people have added
+        meta.turn = 0;
+        await pipeline([
+          ['SET', K.meta, JSON.stringify(meta)],
+          ['DEL', K.round], ['DEL', K.votes], ['DEL', K.picks], ['DEL', K.watch], ['DEL', K.letterboxd],
+        ]);
+        return send(res, 200, { ok: true });
 
       case 'resetRound':
         await pipeline([['DEL', K.round], ['DEL', K.votes]]);

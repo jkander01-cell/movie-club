@@ -52,6 +52,7 @@ vercel.json
 3. Whoever's turn it is adds 1 to 3 movies and opens voting.
 4. Everyone votes. When the last person votes, the winner shows up as "Now showing" and the turn moves on. Hit "Copy for the group chat" to send it.
 5. If someone's slow, the organizer page can close voting early, skip a turn, or jump to anyone's turn.
+6. After testing, use **Erase everything** on the organizer page. It wipes picks, votes, watchlists and Letterboxd links but keeps the member list.
 
 Names work like a simple sign-in: anyone can choose any name. That's fine for a group of friends; it isn't meant to be secure.
 

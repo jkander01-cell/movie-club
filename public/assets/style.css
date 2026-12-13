@@ -171,3 +171,14 @@ textarea.members { font-family: inherit; }
 .seen { display: inline-block; font-size: 12px; font-weight: 600; background: var(--cream); border: 1px solid var(--line); border-radius: 99px; padding: 1px 8px; margin-top: 4px; }
 .stars { color: var(--teal); letter-spacing: 1px; }
 a.chip { text-decoration: none; color: var(--ink); }
+
+details.lb { border-top: 1px dashed var(--line); }
+details.lb:first-child { border-top: 0; }
+details.lb summary { cursor: pointer; padding: 10px 0; display: flex; gap: 10px; align-items: baseline; list-style: none; }
+details.lb summary::-webkit-details-marker { display: none; }
+details.lb summary::before { content: '▸'; color: var(--red); transition: transform .15s; }
+details.lb[open] summary::before { transform: rotate(90deg); }
+details.lb .who { font-weight: 600; }
+details.lb summary .note { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.lb-body { padding: 0 0 12px 18px; }
+.lb-body > a { display: inline-block; margin-top: 6px; }

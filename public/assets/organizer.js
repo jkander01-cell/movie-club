@@ -120,4 +120,12 @@ $('#finalize').addEventListener('click', () => run(async () => {
   $('#announce').classList.remove('hidden');
 }));
 
+$('#eraseAll').addEventListener('click', () => run(async () => {
+  if (!confirm('Erase every pick, vote, watchlist and Letterboxd link? This can\'t be undone.')) return;
+  if (!confirm('Last check: erase everything?')) return;
+  await admin('eraseAll');
+  $('#result').innerHTML = '';
+  $('#announce').classList.add('hidden');
+}));
+
 if (pass) unlock(pass);

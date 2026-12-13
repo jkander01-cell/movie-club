@@ -68,7 +68,7 @@ function renderLatest() {
   const el = $('#latest');
   el.classList.toggle('hidden', !p);
   if (!p) return;
-  el.innerHTML = `<h2>Now showing</h2>
+  el.innerHTML = `<h2>Latest pick</h2>
     <div class="pick">${posterImg(p, 'poster big', 'w342')}
       <div>
         <div class="title">${esc(p.title)}</div>
@@ -102,12 +102,14 @@ function renderMonth() {
   }
 
   const next = upNext();
-  let h = `<div class="turn">It's <b>${esc(state.picker)}</b>'s turn to pick${isPicker() ? ' — that\'s you!' : '.'}</div>`;
+  let h = isPicker()
+    ? '<div class="turn">It\'s <b>your</b> turn to pick.</div>'
+    : `<div class="turn">It's <b>${esc(state.picker)}</b>'s turn to pick.</div>`;
 
   if (isPicker() && (!round || draft)) {
     h += pickerForm();
   } else if (!round) {
-    h += `<p class="note">Waiting for ${esc(state.picker)} to choose up to 3 movies. Then everyone votes.</p>`;
+    h += `<p class="note">${esc(state.picker)} hasn't chosen the options yet.</p>`;
   } else {
     h += votingView(round);
   }
@@ -118,7 +120,7 @@ function renderMonth() {
 
 function pickerForm() {
   if (!draft) draft = state.round ? [...state.round.options] : [];
-  return `<p>Choose 1 to 3 movies. Everyone votes, and the winner is this month's movie.${state.round ? ' <b>Changing your options resets the votes.</b>' : ''}</p>
+  return `<p>Choose 1 to 3 movies for everyone to vote on.${state.round ? ' <b>Changing your options resets the votes.</b>' : ''}</p>
     <div id="draft">${draft.map((m, i) => `<div class="row">${posterImg(m)}<div class="grow"><div class="t">${esc(label(m))}</div>${seenTag(m)}</div>
       <button class="small ghost" data-rm="${i}">Remove</button></div>`).join('') || '<div class="note">No movies yet.</div>'}</div>
     ${draft.length < 3 ? `<label for="oq">Add a movie (${draft.length}/3)</label>
@@ -147,7 +149,7 @@ function votingView(round) {
       </div>
       <button data-vote="${i}" ${!me ? 'disabled' : ''}>${mine && mine.choice === i ? '✓ Your vote' : 'Vote'}</button>
     </div>`).join('');
-  h += `<p class="note">${state.votes.length} voted${waiting.length ? ` · waiting on ${waiting.map(esc).join(', ')}` : ''}. Voting closes when everyone's in.</p>`;
+  h += `<p class="note">${state.votes.length} voted${waiting.length ? ` · waiting on ${waiting.map(esc).join(', ')}` : ''}. Voting closes once everyone has voted.</p>`;
   if (!me) h += '<p class="note">Pick your name at the top to vote.</p>';
   if (isPicker()) h += '<button class="ghost" id="editOptions">Change my options</button>';
   h += '<div id="monthErr" class="err"></div>';
@@ -304,7 +306,7 @@ function seenBy(movie) {
 
 function seenTag(movie) {
   const names = seenBy(movie);
-  return names.length ? `<div class="seen">👀 Seen by ${names.map(esc).join(', ')}</div>` : '';
+  return names.length ? `<div class="seen">Seen by ${names.map(esc).join(', ')}</div>` : '';
 }
 
 const stars = (r) => (r == null ? '' : '★'.repeat(Math.floor(r)) + (r % 1 ? '½' : ''));
@@ -314,25 +316,30 @@ function renderRecent() {
   $('#recentCard').classList.toggle('hidden', !linked.length);
   if (!linked.length) return;
 
-  $('#lbPeople').innerHTML = linked.map(([key, u]) =>
-    `<a class="btn chip" href="https://letterboxd.com/${esc(u)}/" target="_blank" rel="noopener">${esc(nameFor(key))} ↗</a>`).join('');
+  // remember which lists are open across refreshes
+  const open = new Set([...document.querySelectorAll('#recent details[open]')].map((d) => d.dataset.k));
 
-  const all = [];
-  for (const [key, u] of linked) {
-    for (const e of diaries[u]?.entries || []) all.push({ ...e, who: nameFor(key) });
-  }
-  all.sort((a, b) => (b.watched || '').localeCompare(a.watched || ''));
-  const errors = linked.filter(([, u]) => diaries[u]?.error).map(([key]) => nameFor(key));
-  const loading = linked.some(([, u]) => !diaries[u]);
-
-  $('#recent').innerHTML = (all.length
-    ? all.slice(0, 15).map((e) => `<div class="row">
-        ${e.poster ? `<img class="poster" src="${esc(e.poster)}" alt="" loading="lazy">` : '<div class="poster"></div>'}
-        <div class="grow"><div class="t"><a href="${esc(e.link)}" target="_blank" rel="noopener" style="color:inherit">${esc(e.title)}${e.year ? ` (${esc(e.year)})` : ''}</a></div>
-        <small>${esc(e.who)} <span class="stars">${stars(e.rating)}</span>${e.liked ? ' ♥' : ''}${e.rewatch ? ' · rewatch' : ''}</small></div>
-        <small>${e.watched ? new Date(e.watched + 'T12:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : ''}</small></div>`).join('')
-    : `<div class="note">${loading ? 'Loading from Letterboxd…' : 'Nothing logged recently.'}</div>`)
-    + (errors.length ? `<p class="note">Couldn't load Letterboxd for ${errors.map(esc).join(', ')} right now.</p>` : '');
+  $('#recent').innerHTML = linked
+    .sort(([a], [b]) => nameFor(a).localeCompare(nameFor(b)))
+    .map(([key, u]) => {
+      const d = diaries[u];
+      const entries = d?.entries || [];
+      const body = !d ? '<div class="note">Loading…</div>'
+        : d.error ? `<div class="note">Couldn't load right now. ${esc(d.error)}</div>`
+        : entries.length ? entries.slice(0, 20).map((e) => `<div class="row">
+            ${e.poster ? `<img class="poster" src="${esc(e.poster)}" alt="" loading="lazy">` : '<div class="poster"></div>'}
+            <div class="grow"><div class="t"><a href="${esc(e.link)}" target="_blank" rel="noopener" style="color:inherit">${esc(e.title)}${e.year ? ` (${esc(e.year)})` : ''}</a></div>
+            <small><span class="stars">${stars(e.rating)}</span>${e.liked ? ' ♥' : ''}${e.rewatch ? ' · rewatch' : ''}</small></div>
+            <small>${e.watched ? new Date(e.watched + 'T12:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : ''}</small></div>`).join('')
+        : '<div class="note">Nothing logged recently.</div>';
+      const latest = entries[0];
+      return `<details class="lb" data-k="${esc(key)}" ${open.has(key) ? 'open' : ''}>
+        <summary><span class="who">${esc(nameFor(key))}</span>
+          <span class="note">${d && !d.error ? `${entries.length} recent${latest ? ` · last: ${esc(latest.title)}` : ''}` : ''}</span></summary>
+        <div class="lb-body">${body}
+          <a class="note" href="https://letterboxd.com/${esc(u)}/" target="_blank" rel="noopener">Open ${esc(nameFor(key))}'s Letterboxd ↗</a></div>
+      </details>`;
+    }).join('');
 }
 
 load();

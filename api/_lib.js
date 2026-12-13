@@ -11,6 +11,7 @@ export const K = {
   votes: 'mc:votes',   // hash: voter slug -> JSON { name, choice: option index, at }
   picks: 'mc:picks',   // list: newest pick first, JSON
   watch: 'mc:watch',   // hash: member slug -> JSON { name, movies: [] }
+  letterboxd: 'mc:letterboxd', // hash: member slug -> Letterboxd username
 };
 
 function needDb() {

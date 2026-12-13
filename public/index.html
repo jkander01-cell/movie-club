@@ -23,6 +23,14 @@
   <div class="whoami card">
     <label for="who">Who are you?</label>
     <div id="whoWrap"></div>
+    <div id="lbWrap" class="hidden">
+      <label for="lb">Your Letterboxd username <span class="note">(optional)</span></label>
+      <div class="inline">
+        <input id="lb" maxlength="40" placeholder="e.g. davidehrlich" autocomplete="off">
+        <button id="lbSave" class="ghost">Save</button>
+      </div>
+      <div id="lbMsg" class="note"></div>
+    </div>
   </div>
 
   <div id="themeCard" class="card theme hidden">
@@ -35,6 +43,12 @@
   <section class="card">
     <h2>This month</h2>
     <div id="month"></div>
+  </section>
+
+  <section id="recentCard" class="card hidden">
+    <h2>Recently watched</h2>
+    <div class="chips" id="lbPeople"></div>
+    <div id="recent"></div>
   </section>
 
   <section class="card">

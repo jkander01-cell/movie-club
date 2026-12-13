@@ -163,3 +163,11 @@ textarea.members { font-family: inherit; }
   .option button { width: 100%; }
 }
 .grid > .note { grid-column: 1 / -1; }
+
+/* Letterboxd */
+.inline { display: flex; gap: 8px; align-items: center; }
+.inline input { flex: 1; }
+.inline button { margin: 0; flex: none; }
+.seen { display: inline-block; font-size: 12px; font-weight: 600; background: var(--cream); border: 1px solid var(--line); border-radius: 99px; padding: 1px 8px; margin-top: 4px; }
+.stars { color: var(--teal); letter-spacing: 1px; }
+a.chip { text-decoration: none; color: var(--ink); }

@@ -8,6 +8,7 @@ Lives at **majordudemedia.com**.
 - Then the turn passes to the next person on the list.
 - The organizer sets the members, the turn order and an optional theme for the month.
 - Everyone keeps a watchlist. The picker can turn watchlist movies into options with one tap.
+- Anyone can add their Letterboxd username. The site links their profile, shows what the club watched recently (from each person's public Letterboxd diary feed), and flags "Seen by…" on this month's options.
 - Organizer page at `/organizer` (passcode only). The homepage links to it with the small ✦ in the footer.
 
 No build step and no npm packages: plain HTML/CSS/JS plus a few Vercel serverless functions.
@@ -21,6 +22,7 @@ api/                 serverless functions (run on Vercel)
   search.js          GET  /api/search?q=  TMDB movie search
   options.js         POST /api/options    the picker sets this month's 1 to 3 options
   vote.js            POST /api/vote       cast or change a vote
+  letterboxd.js      GET/POST /api/letterboxd  save a username / read someone's recent diary
   watchlist.js       POST /api/watchlist  add or remove a watchlist movie
   admin.js           POST /api/admin      organizer actions (needs passcode)
 public/              everything the browser loads
@@ -52,5 +54,7 @@ vercel.json
 5. If someone's slow, the organizer page can close voting early, skip a turn, or jump to anyone's turn.
 
 Names work like a simple sign-in: anyone can choose any name. That's fine for a group of friends; it isn't meant to be secure.
+
+Letterboxd: only films people log in their diary show up (about their last 50), and Letterboxd watchlists can't be imported. A real "Sign in with Letterboxd" needs API access, which Letterboxd grants by request (api@letterboxd.com).
 
 Upgrading from the first version: the old suggestion pool isn't used anymore. Watchlists and past picks carry over.

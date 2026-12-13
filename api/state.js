@@ -4,13 +4,16 @@ import { K, pipeline, hashEntries, parseMeta, parseRound, picker, send, fail } f
 export default async function handler(req, res) {
   if (req.method !== 'GET') return send(res, 405, { error: 'Use GET' });
   try {
-    const [metaRaw, roundRaw, votesFlat, picks, watch] = await pipeline([
+    const [metaRaw, roundRaw, votesFlat, picks, watch, lbFlat] = await pipeline([
       ['GET', K.meta],
       ['GET', K.round],
       ['HGETALL', K.votes],
       ['LRANGE', K.picks, '0', '49'],
       ['HGETALL', K.watch],
+      ['HGETALL', K.letterboxd],
     ]);
+    const letterboxd = {};
+    for (let i = 0; lbFlat && i < lbFlat.length; i += 2) letterboxd[lbFlat[i]] = lbFlat[i + 1];
     const meta = parseMeta(metaRaw);
     const votes = hashEntries(votesFlat).map(([key, v]) => ({ key, name: v.name, choice: v.choice }));
     const pickList = (picks || []).map((p) => { try { return JSON.parse(p); } catch { return null; } }).filter(Boolean);
@@ -24,6 +27,7 @@ export default async function handler(req, res) {
       votes,
       picks: pickList,
       watchlists,
+      letterboxd,
     });
   } catch (e) { fail(res, e); }
 }

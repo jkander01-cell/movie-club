@@ -1,6 +1,7 @@
 import { $, esc, api, store, posterImg, label, movieSearch, announcement } from './common.js';
 
-let state = { meta: { theme: '', members: [], turn: 0 }, picker: '', round: null, votes: [], picks: [], watchlists: [] };
+let state = { meta: { theme: '', members: [], turn: 0 }, picker: '', round: null, votes: [], picks: [], watchlists: [], letterboxd: {} };
+const diaries = {};   // letterboxd username -> { entries, error, at }
 let draft = null;   // options the picker is lining up, before opening the vote
 let viewing = '';   // whose watchlist is shown (slug)
 let me = store.get('mdm_name');
@@ -23,6 +24,7 @@ async function load() {
   try {
     state = await api('/api/state');
     render();
+    loadDiaries();
   } catch (e) {
     $('#month').innerHTML = `<div class="err">${esc(e.message)}</div>`;
   }
@@ -30,11 +32,13 @@ async function load() {
 
 function render() {
   renderWho();
+  renderLetterboxd();
   renderTheme();
   renderLatest();
   renderMonth();
   renderWatch();
   renderPast();
+  renderRecent();
 }
 
 // ---------- who are you ----------
@@ -115,7 +119,7 @@ function renderMonth() {
 function pickerForm() {
   if (!draft) draft = state.round ? [...state.round.options] : [];
   return `<p>Choose 1 to 3 movies. Everyone votes, and the winner is this month's movie.${state.round ? ' <b>Changing your options resets the votes.</b>' : ''}</p>
-    <div id="draft">${draft.map((m, i) => `<div class="row">${posterImg(m)}<div class="grow t">${esc(label(m))}</div>
+    <div id="draft">${draft.map((m, i) => `<div class="row">${posterImg(m)}<div class="grow"><div class="t">${esc(label(m))}</div>${seenTag(m)}</div>
       <button class="small ghost" data-rm="${i}">Remove</button></div>`).join('') || '<div class="note">No movies yet.</div>'}</div>
     ${draft.length < 3 ? `<label for="oq">Add a movie (${draft.length}/3)</label>
       <div class="search"><input id="oq" placeholder="Search a title…" autocomplete="off"><div id="oqResults" class="results"></div></div>` : ''}
@@ -139,6 +143,7 @@ function votingView(round) {
         <div class="t">${esc(label(m))}</div>
         <div class="bar"><i style="width:${Math.round((counts[i] / total) * 100)}%"></i></div>
         <small class="note">${counts[i]} vote${counts[i] === 1 ? '' : 's'}${m.id ? ` · <a href="https://www.themoviedb.org/movie/${m.id}" target="_blank" rel="noopener">details</a>` : ''}</small>
+        ${seenTag(m)}
       </div>
       <button data-vote="${i}" ${!me ? 'disabled' : ''}>${mine && mine.choice === i ? '✓ Your vote' : 'Vote'}</button>
     </div>`).join('');
@@ -239,6 +244,95 @@ function renderPast() {
     <div class="grow"><div class="t">${esc(label(p))}</div>
     <small>${esc(p.by)}'s pick${p.options?.length > 1 ? ` · beat ${p.options.filter((o) => o.title !== p.title).map((o) => esc(o.title)).join(', ')}` : ''}${p.theme ? ' · ' + esc(p.theme) : ''}</small></div>
     <small>${new Date(p.at).toLocaleDateString(undefined, { month: 'short', year: 'numeric' })}</small></div>`).join('');
+}
+
+// ---------- Letterboxd ----------
+const lbUser = (key) => state.letterboxd?.[key] || '';
+const nameFor = (key) => state.meta.members.find((m) => slug(m) === key)
+  || state.watchlists.find((w) => w.key === key)?.name || key;
+
+function renderLetterboxd() {
+  $('#lbWrap').classList.toggle('hidden', !me);
+  const input = $('#lb');
+  if (document.activeElement !== input) input.value = lbUser(myKey());
+  const u = lbUser(myKey());
+  if (!$('#lbMsg').dataset.flash) {
+    $('#lbMsg').innerHTML = u ? `Linked to <a href="https://letterboxd.com/${esc(u)}/" target="_blank" rel="noopener">letterboxd.com/${esc(u)}</a>` : '';
+  }
+}
+
+$('#lbSave').addEventListener('click', async () => {
+  const msg = $('#lbMsg');
+  try {
+    const r = await api('/api/letterboxd', { name: me, username: $('#lb').value });
+    msg.dataset.flash = '1';
+    msg.textContent = r.username ? 'Saved. Your recent watches will show up below.' : 'Unlinked.';
+    setTimeout(() => { delete msg.dataset.flash; renderLetterboxd(); }, 2500);
+    $('#lb').blur();
+    await load();
+  } catch (e) { msg.textContent = e.message; }
+});
+
+async function loadDiaries() {
+  const users = [...new Set(Object.values(state.letterboxd || {}))];
+  const stale = users.filter((u) => !diaries[u] || Date.now() - diaries[u].at > 30 * 60 * 1000);
+  if (!stale.length) return;
+  await Promise.all(stale.map(async (u) => {
+    try {
+      const { entries } = await api('/api/letterboxd?user=' + encodeURIComponent(u));
+      diaries[u] = { entries, at: Date.now() };
+    } catch (e) {
+      diaries[u] = { entries: [], error: e.message, at: Date.now() };
+    }
+  }));
+  renderRecent();
+  renderMonth();
+}
+
+// Who in the club has logged this movie on Letterboxd?
+function seenBy(movie) {
+  const names = [];
+  for (const [key, user] of Object.entries(state.letterboxd || {})) {
+    const d = diaries[user];
+    if (!d) continue;
+    const hit = d.entries.some((e) => (movie.id && e.tmdbId ? e.tmdbId === movie.id
+      : e.title.toLowerCase() === String(movie.title).toLowerCase() && (!movie.year || e.year === movie.year)));
+    if (hit) names.push(nameFor(key));
+  }
+  return names;
+}
+
+function seenTag(movie) {
+  const names = seenBy(movie);
+  return names.length ? `<div class="seen">👀 Seen by ${names.map(esc).join(', ')}</div>` : '';
+}
+
+const stars = (r) => (r == null ? '' : '★'.repeat(Math.floor(r)) + (r % 1 ? '½' : ''));
+
+function renderRecent() {
+  const linked = Object.entries(state.letterboxd || {});
+  $('#recentCard').classList.toggle('hidden', !linked.length);
+  if (!linked.length) return;
+
+  $('#lbPeople').innerHTML = linked.map(([key, u]) =>
+    `<a class="btn chip" href="https://letterboxd.com/${esc(u)}/" target="_blank" rel="noopener">${esc(nameFor(key))} ↗</a>`).join('');
+
+  const all = [];
+  for (const [key, u] of linked) {
+    for (const e of diaries[u]?.entries || []) all.push({ ...e, who: nameFor(key) });
+  }
+  all.sort((a, b) => (b.watched || '').localeCompare(a.watched || ''));
+  const errors = linked.filter(([, u]) => diaries[u]?.error).map(([key]) => nameFor(key));
+  const loading = linked.some(([, u]) => !diaries[u]);
+
+  $('#recent').innerHTML = (all.length
+    ? all.slice(0, 15).map((e) => `<div class="row">
+        ${e.poster ? `<img class="poster" src="${esc(e.poster)}" alt="" loading="lazy">` : '<div class="poster"></div>'}
+        <div class="grow"><div class="t"><a href="${esc(e.link)}" target="_blank" rel="noopener" style="color:inherit">${esc(e.title)}${e.year ? ` (${esc(e.year)})` : ''}</a></div>
+        <small>${esc(e.who)} <span class="stars">${stars(e.rating)}</span>${e.liked ? ' ♥' : ''}${e.rewatch ? ' · rewatch' : ''}</small></div>
+        <small>${e.watched ? new Date(e.watched + 'T12:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : ''}</small></div>`).join('')
+    : `<div class="note">${loading ? 'Loading from Letterboxd…' : 'Nothing logged recently.'}</div>`)
+    + (errors.length ? `<p class="note">Couldn't load Letterboxd for ${errors.map(esc).join(', ')} right now.</p>` : '');
 }
 
 load();

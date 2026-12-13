@@ -18,25 +18,29 @@ No build step and no npm packages: plain HTML/CSS/JS plus a few Vercel serverles
 ## Folders
 
 ```
-api/                 serverless functions (run on Vercel)
-  _lib.js            shared helpers (database, passcode check) — not a route
-  state.js           GET  /api/state      everything the homepage shows
-  search.js          GET  /api/search?q=  TMDB movie search
-  options.js         POST /api/options    the picker sets this month's 1 to 3 options
-  vote.js            POST /api/vote       cast or change a vote
+api/
+  index.js           the only serverless function: sends each /api/... request to a handler below
+server/              the handlers (not functions themselves)
+  _lib.js            shared helpers (database, TMDB, passcode check)
+  state.js           GET  /api/state       everything the homepage shows
+  search.js          GET  /api/search?q=   TMDB movie search
+  options.js         POST /api/options     the picker sets this month's 1 to 3 options
+  vote.js            POST /api/vote        cast or change a vote
+  watchlist.js       POST /api/watchlist   add or remove a watchlist movie
   movie.js           GET  /api/movie?id=   genres, summary, runtime, where to stream
   ideas.js           GET/POST /api/ideas   streaming services list / movie ideas for the picker
   letterboxd.js      GET/POST /api/letterboxd  save a username / read someone's recent diary
-  watchlist.js       POST /api/watchlist  add or remove a watchlist movie
-  admin.js           POST /api/admin      organizer actions (needs passcode)
+  admin.js           POST /api/admin       organizer actions (needs passcode)
 public/              everything the browser loads
   index.html         homepage
   organizer.html     organizer page
   assets/            style.css, common.js, home.js, organizer.js
 package.json
-vercel.json
+vercel.json          sends /api/* to api/index.js
 .env.example         the settings Vercel needs
 ```
+
+All the API routes run through one function on purpose: Vercel's free Hobby plan allows only 12 functions per deployment. To add a route, put the handler in `server/` and register it in `api/index.js`.
 
 ## Setup (one time)
 

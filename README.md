@@ -1,12 +1,13 @@
-# Major Dude Media — Movie Club
+# our cool ass movie club
 
 A movie club for people who want to watch more movies with friends.
 Lives at **majordudemedia.com**.
 
-- Everyone suggests one movie (TMDB search with posters).
-- When the hat is full, the organizer draws one at random and texts or emails it to the group.
-- The organizer sets a theme for the month.
-- Everyone keeps a watchlist, and can browse friends' lists or suggest straight from their own.
+- Each month it's one person's turn. They choose 1 to 3 movies (TMDB search with posters).
+- Everyone votes. When the whole club has voted, voting closes and the winner becomes the movie. Ties are broken at random.
+- Then the turn passes to the next person on the list.
+- The organizer sets the members, the turn order and an optional theme for the month.
+- Everyone keeps a watchlist. The picker can turn watchlist movies into options with one tap.
 - Organizer page at `/organizer` (passcode only). The homepage links to it with the small ✦ in the footer.
 
 No build step and no npm packages: plain HTML/CSS/JS plus a few Vercel serverless functions.
@@ -18,7 +19,8 @@ api/                 serverless functions (run on Vercel)
   _lib.js            shared helpers (database, passcode check) — not a route
   state.js           GET  /api/state      everything the homepage shows
   search.js          GET  /api/search?q=  TMDB movie search
-  suggest.js         POST /api/suggest    add, swap or take back your suggestion
+  options.js         POST /api/options    the picker sets this month's 1 to 3 options
+  vote.js            POST /api/vote       cast or change a vote
   watchlist.js       POST /api/watchlist  add or remove a watchlist movie
   admin.js           POST /api/admin      organizer actions (needs passcode)
 public/              everything the browser loads
@@ -41,11 +43,14 @@ vercel.json
 5. **Redeploy.** Deployments → ⋯ on the latest → Redeploy, so the new variables take effect.
 6. **Domain.** majordudemedia.com should already point at this Vercel project. If not: Settings → Domains → add `majordudemedia.com`, then copy the DNS records Vercel shows into GoDaddy → DNS.
 
-## Running a round
+## Running a month
 
-1. Go to `/organizer`, enter the passcode, set the month's theme and the member count.
-2. Share majordudemedia.com with the group. Everyone types their name and puts a movie in the hat.
-3. When everyone's in, hit **Draw a movie**, then **Text it** or **Email it**.
-4. For the second movie of the month, draw again from what's left, or **Start a new round** to empty the hat.
+1. Go to `/organizer`, enter the passcode, type everyone's names in turn order, add a theme if you want, and Save.
+2. Share majordudemedia.com. Everyone picks their name from "Who are you?" at the top.
+3. Whoever's turn it is adds 1 to 3 movies and opens voting.
+4. Everyone votes. When the last person votes, the winner shows up as "Now showing" and the turn moves on. Hit "Copy for the group chat" to send it.
+5. If someone's slow, the organizer page can close voting early, skip a turn, or jump to anyone's turn.
 
-Names work like a simple sign-in: whoever types the same name edits the same suggestion and watchlist. That's fine for a group of friends; it isn't meant to be secure.
+Names work like a simple sign-in: anyone can choose any name. That's fine for a group of friends; it isn't meant to be secure.
+
+Upgrading from the first version: the old suggestion pool isn't used anymore. Watchlists and past picks carry over.

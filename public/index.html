@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Major Dude Media — Movie Club</title>
+<title>our cool ass movie club</title>
 <meta name="description" content="A movie club for people who want to watch more movies with friends.">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎬</text></svg>">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -15,11 +15,16 @@
 <div class="stripe"></div>
 <header class="hero">
   <div class="eyebrow">Now boarding</div>
-  <h1>Major Dude Media</h1>
+  <h1>our cool ass movie club</h1>
   <p>A movie club for people who want to watch more movies with friends.</p>
 </header>
 
 <main>
+  <div class="whoami card">
+    <label for="who">Who are you?</label>
+    <div id="whoWrap"></div>
+  </div>
+
   <div id="themeCard" class="card theme hidden">
     <div class="label">This month's theme</div>
     <div class="value" id="themeText"></div>
@@ -28,35 +33,13 @@
   <section id="latest" class="card hidden"></section>
 
   <section class="card">
-    <h2 id="suggestHead">Suggest a movie</h2>
-    <label for="name">Your name</label>
-    <input id="name" maxlength="40" placeholder="e.g. JK" autocomplete="nickname">
-    <div id="current" class="hidden"></div>
-    <div id="suggestForm">
-      <label for="q">Find a movie</label>
-      <div class="search">
-        <input id="q" placeholder="Start typing a title…" autocomplete="off">
-        <div id="qResults" class="results"></div>
-      </div>
-      <div id="chosen"></div>
-      <label for="why">Why this one? <span class="note">(optional)</span></label>
-      <textarea id="why" rows="2" maxlength="200"></textarea>
-      <button id="submit" disabled>Put it in the hat</button>
-      <div id="suggestErr" class="err"></div>
-    </div>
-  </section>
-
-  <section class="card">
-    <h2>The pool</h2>
-    <div class="note" id="poolCount"></div>
-    <div class="bar"><i id="poolBar"></i></div>
-    <div id="pool"></div>
-    <p class="note">The organizer draws a movie once everyone is in. Two movies a month.</p>
+    <h2>This month</h2>
+    <div id="month"></div>
   </section>
 
   <section class="card">
     <h2>Watchlists</h2>
-    <p class="note" style="margin-top:0">Movies each of us wants to see someday. Add yours, or browse a friend's for ideas.</p>
+    <p class="note" style="margin-top:0">Movies each of us wants to see someday. Good place to look when it's your turn.</p>
     <div class="chips" id="chips"></div>
     <div id="myAdd" class="hidden">
       <label for="wq">Add to my watchlist</label>
@@ -64,8 +47,8 @@
         <input id="wq" placeholder="Search a title…" autocomplete="off">
         <div id="wqResults" class="results"></div>
       </div>
-      <div id="watchErr" class="err"></div>
     </div>
+    <div id="watchErr" class="err"></div>
     <div class="grid" id="watchGrid"></div>
   </section>
 

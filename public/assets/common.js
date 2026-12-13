@@ -60,7 +60,7 @@ export function movieSearch(input, resultsEl, onPick) {
 }
 
 export function announcement(pick) {
-  return `🎬 Major Dude Media movie club pick: "${label(pick)}" (suggested by ${pick.by}).`
+  return `🎬 our cool ass movie club is watching "${label(pick)}" (${pick.by}'s pick).`
     + (pick.theme ? `\nTheme: ${pick.theme}` : '')
     + `\nLet's find a time to watch it! https://majordudemedia.com`;
 }

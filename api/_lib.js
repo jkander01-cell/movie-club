@@ -6,10 +6,11 @@ const DB_URL = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL
 const DB_TOKEN = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN;
 
 export const K = {
-  suggestions: 'mc:suggestions', // hash: member slug -> JSON suggestion
-  picks: 'mc:picks',             // list: newest pick first, JSON
-  meta: 'mc:meta',               // string: JSON { theme, size }
-  watch: 'mc:watch',             // hash: member slug -> JSON { name, movies: [] }
+  meta: 'mc:meta',     // string: JSON { theme, members: [names in turn order], turn: index }
+  round: 'mc:round',   // string: JSON { picker, options: [movie], openedAt }
+  votes: 'mc:votes',   // hash: voter slug -> JSON { name, choice: option index, at }
+  picks: 'mc:picks',   // list: newest pick first, JSON
+  watch: 'mc:watch',   // hash: member slug -> JSON { name, movies: [] }
 };
 
 function needDb() {
@@ -59,7 +60,55 @@ export function hashEntries(flat) {
 export function parseMeta(raw) {
   let m = {};
   try { m = raw ? JSON.parse(raw) : {}; } catch { m = {}; }
-  return { theme: '', size: 6, ...m };
+  const meta = { theme: '', members: [], turn: 0, ...m };
+  if (!Array.isArray(meta.members)) meta.members = [];
+  meta.turn = meta.members.length ? ((Number(meta.turn) || 0) % meta.members.length + meta.members.length) % meta.members.length : 0;
+  return meta;
+}
+
+export function picker(meta) {
+  return meta.members.length ? meta.members[meta.turn] : '';
+}
+
+export function parseRound(raw) {
+  try { const r = raw ? JSON.parse(raw) : null; return r && Array.isArray(r.options) ? r : null; } catch { return null; }
+}
+
+// Count votes per option. Ties are broken at random.
+export function tally(round, voteEntries) {
+  const counts = round.options.map(() => 0);
+  for (const [, v] of voteEntries) if (counts[v.choice] !== undefined) counts[v.choice] += 1;
+  const top = Math.max(...counts);
+  const leaders = counts.map((c, i) => (c === top ? i : -1)).filter((i) => i >= 0);
+  return { counts, winner: leaders[randomIndex(leaders.length)], tie: leaders.length > 1 };
+}
+
+// Close voting: record the winner, pass the turn to the next person, clear the round.
+export async function finalize() {
+  const [metaRaw, roundRaw, votesFlat] = await pipeline([['GET', K.meta], ['GET', K.round], ['HGETALL', K.votes]]);
+  const meta = parseMeta(metaRaw);
+  const round = parseRound(roundRaw);
+  if (!round || !round.options.length) throw new Error('There are no options to vote on yet.');
+  const votes = hashEntries(votesFlat);
+  const { counts, winner, tie } = tally(round, votes);
+  const pick = {
+    ...round.options[winner],
+    by: round.picker,
+    theme: meta.theme || '',
+    votes: counts[winner],
+    totalVotes: votes.length,
+    options: round.options.map((o, i) => ({ title: o.title, year: o.year, votes: counts[i] })),
+    tie,
+    at: Date.now(),
+  };
+  if (meta.members.length) meta.turn = (meta.turn + 1) % meta.members.length;
+  await pipeline([
+    ['LPUSH', K.picks, JSON.stringify(pick)],
+    ['SET', K.meta, JSON.stringify(meta)],
+    ['DEL', K.round],
+    ['DEL', K.votes],
+  ]);
+  return pick;
 }
 
 export function cleanName(n) {

@@ -140,3 +140,26 @@ footer .quiet:hover { opacity: .8; }
 .spin { animation: flick .12s infinite alternate; }
 @keyframes flick { to { opacity: .35; } }
 .hidden { display: none !important; }
+
+/* who-are-you, turns and voting */
+select {
+  width: 100%; padding: 11px 12px; border: 2px solid var(--line); border-radius: 10px;
+  background: #fff; color: var(--ink); font: inherit;
+}
+textarea.members { font-family: inherit; }
+.whoami { padding: 12px 18px; box-shadow: 5px 5px 0 var(--blue); }
+.whoami label { margin-top: 0; }
+.turn { font-size: 20px; margin-bottom: 6px; }
+.turn b { color: var(--red); }
+.option {
+  display: flex; gap: 12px; align-items: center; padding: 10px; margin: 10px 0;
+  border: 2px solid var(--line); border-radius: 12px; background: #fff;
+}
+.option.mine { border-color: var(--teal); background: #eefaf6; }
+.option .bar { margin: 6px 0 2px; }
+.option button { margin: 0; flex: none; }
+@media (max-width: 520px) {
+  .option { flex-wrap: wrap; }
+  .option button { width: 100%; }
+}
+.grid > .note { grid-column: 1 / -1; }

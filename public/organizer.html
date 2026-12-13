@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<title>Organizer — Major Dude Media</title>
+<title>Organizer — our cool ass movie club</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎟️</text></svg>">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -30,33 +30,32 @@
 
   <div id="panel" class="hidden">
     <section class="card">
-      <h2>Monthly theme & club size</h2>
-      <label for="theme">Theme</label>
+      <h2>Members & turn order</h2>
+      <label for="members">One name per line, in the order you'll take turns</label>
+      <textarea id="members" class="members" rows="7" placeholder="JK&#10;Sam&#10;Alex"></textarea>
+      <label for="theme">This month's theme <span class="note">(optional)</span></label>
       <input id="theme" maxlength="120" placeholder="e.g. Trains, trips and family feuds">
-      <label for="size">Members</label>
-      <input id="size" type="number" min="2" max="50" style="width:100px">
       <button id="saveSettings">Save</button>
       <span id="saved" class="note"></span>
     </section>
 
     <section class="card">
-      <h2>The draw</h2>
-      <div class="note" id="drawInfo"></div>
-      <div id="reveal" class="pick" style="min-height:60px;margin-top:10px"></div>
-      <button id="draw">🎲 Draw a movie</button>
+      <h2>This month</h2>
+      <div id="status"></div>
+      <label for="turnSel">Whose turn is it?</label>
+      <select id="turnSel"></select>
+      <div>
+        <button id="finalize">Close voting now</button>
+        <button class="ghost" id="skip">Skip to next person</button>
+        <button class="ghost" id="resetRound">Clear options & votes</button>
+      </div>
+      <div id="result"></div>
       <div id="announce" class="hidden">
         <button class="ghost" id="copy">Copy announcement</button>
         <a class="btn ghost" id="sms" href="#">Text it</a>
         <a class="btn ghost" id="mail" href="#">Email it</a>
       </div>
-      <div id="drawErr" class="err"></div>
-    </section>
-
-    <section class="card">
-      <h2>The pool</h2>
-      <div id="pool"></div>
-      <button class="danger" id="clear">Start a new round (empty the hat)</button>
-      <p class="note">Emptying the hat removes every suggestion, picked or not. Past picks stay.</p>
+      <div id="monthErr" class="err"></div>
     </section>
 
     <section class="card">

@@ -1,7 +1,14 @@
 // POST /api/admin — organizer actions. Every request needs { passcode }.
-// actions: check | settings { theme, size } | draw | remove { key } | clear | deletePick { at }
+// actions:
+//   check
+//   settings { theme, members: [names in turn order] }
+//   setTurn  { index }      jump the turn to someone
+//   skip                    pass the turn without picking a movie
+//   finalize                close voting now and record the winner
+//   resetRound              wipe this month's options and votes
+//   deletePick { at }       remove a movie from the history
 import {
-  K, redis, pipeline, hashEntries, parseMeta, body, send, fail, passcodeOk, randomIndex,
+  K, redis, pipeline, parseMeta, finalize, body, send, fail, passcodeOk, cleanName, slug,
 } from './_lib.js';
 
 export default async function handler(req, res) {
@@ -14,39 +21,49 @@ export default async function handler(req, res) {
   }
 
   try {
+    const meta = parseMeta(await redis('GET', K.meta));
+    const save = () => redis('SET', K.meta, JSON.stringify(meta));
+
     switch (b.action) {
       case 'check':
         return send(res, 200, { ok: true });
 
       case 'settings': {
-        const meta = parseMeta(await redis('GET', K.meta));
         if (typeof b.theme === 'string') meta.theme = b.theme.trim().slice(0, 120);
-        if (b.size !== undefined) meta.size = Math.min(50, Math.max(2, Number(b.size) || 6));
-        await redis('SET', K.meta, JSON.stringify(meta));
-        return send(res, 200, { ok: true, meta });
+        if (Array.isArray(b.members)) {
+          const current = meta.members[meta.turn];
+          const seen = new Set();
+          meta.members = b.members.map(cleanName).filter((n) => {
+            const k = slug(n);
+            if (!k || seen.has(k)) return false;
+            seen.add(k);
+            return true;
+          }).slice(0, 30);
+          // keep the turn with the same person if they're still on the list
+          const idx = meta.members.findIndex((m) => slug(m) === slug(current));
+          meta.turn = idx >= 0 ? idx : 0;
+        }
+        await save();
+        return send(res, 200, { ok: true, meta: parseMeta(JSON.stringify(meta)) });
       }
 
-      case 'draw': {
-        const [sugs, metaRaw] = await pipeline([['HGETALL', K.suggestions], ['GET', K.meta]]);
-        const pool = hashEntries(sugs).filter(([, s]) => !s.picked);
-        if (!pool.length) return send(res, 400, { error: 'Nothing left in the pool to draw.' });
-        const [key, win] = pool[randomIndex(pool.length)];
-        const meta = parseMeta(metaRaw);
-        const pick = { ...win.movie, by: win.name, note: win.note || '', theme: meta.theme || '', at: Date.now() };
-        win.picked = true;
-        await pipeline([
-          ['LPUSH', K.picks, JSON.stringify(pick)],
-          ['HSET', K.suggestions, key, JSON.stringify(win)],
-        ]);
-        return send(res, 200, { ok: true, pick, pool: pool.map(([, s]) => s.movie.title) });
-      }
-
-      case 'remove':
-        await redis('HDEL', K.suggestions, String(b.key || ''));
+      case 'setTurn':
+        if (!meta.members.length) return send(res, 400, { error: 'Add members first.' });
+        meta.turn = Math.max(0, Math.min(meta.members.length - 1, Number(b.index) || 0));
+        await pipeline([['SET', K.meta, JSON.stringify(meta)], ['DEL', K.round], ['DEL', K.votes]]);
         return send(res, 200, { ok: true });
 
-      case 'clear':
-        await redis('DEL', K.suggestions);
+      case 'skip':
+        if (!meta.members.length) return send(res, 400, { error: 'Add members first.' });
+        meta.turn = (meta.turn + 1) % meta.members.length;
+        await pipeline([['SET', K.meta, JSON.stringify(meta)], ['DEL', K.round], ['DEL', K.votes]]);
+        return send(res, 200, { ok: true });
+
+      case 'finalize':
+        return send(res, 200, { ok: true, pick: await finalize() });
+
+      case 'resetRound':
+        await pipeline([['DEL', K.round], ['DEL', K.votes]]);
         return send(res, 200, { ok: true });
 
       case 'deletePick': {
@@ -59,5 +76,8 @@ export default async function handler(req, res) {
       default:
         return send(res, 400, { error: 'Unknown action.' });
     }
-  } catch (e) { fail(res, e); }
+  } catch (e) {
+    if (/no options/i.test(e.message)) return send(res, 400, { error: e.message });
+    fail(res, e);
+  }
 }

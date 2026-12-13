@@ -5,6 +5,7 @@ try { pass = sessionStorage.getItem('mdm_pass') || ''; } catch { /* ignore */ }
 let state = null;
 
 const admin = (action, extra = {}) => api('/api/admin', { passcode: pass, action, ...extra });
+const slug = (n) => String(n || '').trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
 async function unlock(p) {
   pass = p;
@@ -34,31 +35,35 @@ $('#logout').addEventListener('click', (e) => {
 
 async function load(fillSettings) {
   state = await api('/api/state');
+  const { meta, round, votes } = state;
   if (fillSettings) {
-    $('#theme').value = state.meta.theme || '';
-    $('#size').value = state.meta.size || 6;
+    $('#members').value = meta.members.join('\n');
+    $('#theme').value = meta.theme || '';
   }
-  const live = state.suggestions.filter((s) => !s.picked);
-  const size = state.meta.size || 6;
-  const month = new Date().toISOString().slice(0, 7);
-  const thisMonth = state.picks.filter((p) => new Date(p.at).toISOString().slice(0, 7) === month).length;
-  $('#drawInfo').textContent = `${live.length} in the hat · ${Math.max(0, size - live.length)} member(s) still to suggest · ${thisMonth} of 2 drawn this month`;
-  $('#draw').disabled = !live.length;
 
-  $('#pool').innerHTML = state.suggestions.length
-    ? state.suggestions.map((s) => `<div class="row ${s.picked ? 'done' : ''}">${posterImg(s.movie)}
-        <div class="grow"><div class="t">${esc(label(s.movie))}</div><small>${esc(s.name)}${s.picked ? ' · picked' : ''}</small></div>
-        <button class="small ghost" data-key="${esc(s.key)}">Remove</button></div>`).join('')
-    : '<div class="note">Empty.</div>';
-  $('#pool').querySelectorAll('button').forEach((b) => b.addEventListener('click', async () => {
-    if (!confirm('Remove this suggestion?')) return;
-    await admin('remove', { key: b.dataset.key });
-    load();
-  }));
+  $('#turnSel').innerHTML = meta.members.length
+    ? meta.members.map((m, i) => `<option value="${i}" ${i === meta.turn ? 'selected' : ''}>${esc(m)}</option>`).join('')
+    : '<option>Add members above first</option>';
+  $('#turnSel').disabled = !meta.members.length;
+
+  let s;
+  if (!meta.members.length) s = '<p class="note">Add your members above to get started.</p>';
+  else if (!round) s = `<p><b>${esc(state.picker)}</b> hasn't chosen their options yet.</p>`;
+  else {
+    const voted = new Set(votes.map((v) => v.key));
+    const waiting = meta.members.filter((m) => !voted.has(slug(m)));
+    s = `<p><b>${esc(round.picker)}</b>'s options:</p>` + round.options.map((m, i) => {
+      const who = votes.filter((v) => v.choice === i).map((v) => v.name);
+      return `<div class="row">${posterImg(m)}<div class="grow"><div class="t">${esc(label(m))}</div>
+        <small>${who.length} vote${who.length === 1 ? '' : 's'}${who.length ? ': ' + who.map(esc).join(', ') : ''}</small></div></div>`;
+    }).join('') + `<p class="note">${waiting.length ? 'Still waiting on ' + waiting.map(esc).join(', ') : 'Everyone has voted.'}</p>`;
+  }
+  $('#status').innerHTML = s;
+  $('#finalize').disabled = !round;
 
   $('#picks').innerHTML = state.picks.length
     ? state.picks.map((p) => `<div class="row">${posterImg(p)}
-        <div class="grow"><div class="t">${esc(label(p))}</div><small>${esc(p.by)} · ${new Date(p.at).toLocaleDateString()}${p.theme ? ' · ' + esc(p.theme) : ''}</small></div>
+        <div class="grow"><div class="t">${esc(label(p))}</div><small>${esc(p.by)}'s pick · ${new Date(p.at).toLocaleDateString()}${p.options?.length > 1 ? ` · ${p.votes}/${p.totalVotes} votes` : ''}</small></div>
         <button class="small ghost" data-at="${p.at}">Delete</button></div>`).join('')
     : '<div class="note">No picks yet.</div>';
   $('#picks').querySelectorAll('button').forEach((b) => b.addEventListener('click', async () => {
@@ -68,51 +73,51 @@ async function load(fillSettings) {
   }));
 }
 
+const run = async (fn) => {
+  $('#monthErr').textContent = '';
+  try { await fn(); await load(); } catch (e) { $('#monthErr').textContent = e.message; }
+};
+
 $('#saveSettings').addEventListener('click', async () => {
   try {
-    await admin('settings', { theme: $('#theme').value, size: $('#size').value });
+    await admin('settings', { theme: $('#theme').value, members: $('#members').value.split('\n') });
     $('#saved').textContent = 'Saved.';
     setTimeout(() => { $('#saved').textContent = ''; }, 2000);
+    await load(true);
   } catch (e) { $('#saved').textContent = e.message; }
 });
 
-$('#draw').addEventListener('click', async () => {
-  $('#drawErr').textContent = '';
-  $('#announce').classList.add('hidden');
-  $('#draw').disabled = true;
-  try {
-    const { pick, pool } = await admin('draw');
-    // little slot-machine reveal
-    const reveal = $('#reveal');
-    const end = Date.now() + 1800;
-    await new Promise((done) => {
-      const tick = () => {
-        reveal.innerHTML = `<div class="title spin">${esc(pool[Math.floor(Math.random() * pool.length)])}</div>`;
-        if (Date.now() < end) setTimeout(tick, 110); else done();
-      };
-      tick();
-    });
-    reveal.innerHTML = `${posterImg(pick, 'poster big', 'w342')}<div><div class="title">${esc(pick.title)}</div>
-      <div class="note">suggested by ${esc(pick.by)}</div>${pick.theme ? `<div class="tag">Theme: ${esc(pick.theme)}</div>` : ''}</div>`;
-    const msg = announcement(pick);
-    $('#sms').href = 'sms:?&body=' + encodeURIComponent(msg);
-    $('#mail').href = 'mailto:?subject=' + encodeURIComponent('Movie club pick: ' + pick.title) + '&body=' + encodeURIComponent(msg);
-    $('#copy').onclick = async (e) => {
-      try { await navigator.clipboard.writeText(msg); e.target.textContent = 'Copied!'; }
-      catch { prompt('Copy this:', msg); }
-    };
-    $('#announce').classList.remove('hidden');
-    await load();
-  } catch (e) {
-    $('#drawErr').textContent = e.message;
-    $('#draw').disabled = false;
+$('#turnSel').addEventListener('change', (e) => run(async () => {
+  if (state.round && !confirm('Changing whose turn it is clears this month\'s options and votes. Continue?')) {
+    e.target.value = state.meta.turn;
+    return;
   }
-});
+  await admin('setTurn', { index: +e.target.value });
+}));
 
-$('#clear').addEventListener('click', async () => {
-  if (!confirm('Empty the hat and start a new round? This removes every suggestion.')) return;
-  await admin('clear');
-  load();
-});
+$('#skip').addEventListener('click', () => run(async () => {
+  if (!confirm(`Skip ${state.picker}'s turn? Their options and votes will be cleared.`)) return;
+  await admin('skip');
+}));
+
+$('#resetRound').addEventListener('click', () => run(async () => {
+  if (!confirm('Clear this month\'s options and votes?')) return;
+  await admin('resetRound');
+}));
+
+$('#finalize').addEventListener('click', () => run(async () => {
+  if (!confirm('Close voting now and lock in the leader?')) return;
+  const { pick } = await admin('finalize');
+  $('#result').innerHTML = `<div class="pick" style="margin-top:14px">${posterImg(pick, 'poster big', 'w342')}<div>
+    <div class="title">${esc(pick.title)}</div><div class="note">${esc(pick.by)}'s pick · ${pick.votes}/${pick.totalVotes} votes${pick.tie ? ' · tie broken at random' : ''}</div></div></div>`;
+  const msg = announcement(pick);
+  $('#sms').href = 'sms:?&body=' + encodeURIComponent(msg);
+  $('#mail').href = 'mailto:?subject=' + encodeURIComponent('Movie club pick: ' + pick.title) + '&body=' + encodeURIComponent(msg);
+  $('#copy').onclick = async (ev) => {
+    try { await navigator.clipboard.writeText(msg); ev.target.textContent = 'Copied!'; }
+    catch { prompt('Copy this:', msg); }
+  };
+  $('#announce').classList.remove('hidden');
+}));
 
 if (pass) unlock(pass);

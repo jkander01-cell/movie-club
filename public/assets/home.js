@@ -3,6 +3,7 @@ import { $, esc, api, store, posterImg, label, movieSearch, announcement } from 
 let state = { meta: { theme: '', members: [], turn: 0 }, picker: '', round: null, votes: [], picks: [], watchlists: [], letterboxd: {} };
 const diaries = {};   // letterboxd username -> { entries, error, at }
 let draft = null;   // options the picker is lining up, before opening the vote
+let draftDates = ['', '', ''];   // up to 3 proposed watch dates ('YYYY-MM-DDTHH:MM')
 let viewing = '';   // whose watchlist is shown (slug)
 let me = store.get('mdm_name');
 
@@ -74,6 +75,7 @@ function renderLatest() {
       <div>
         <div class="title">${esc(p.title)}</div>
         <div class="note">${p.year ? esc(p.year) + ' · ' : ''}${esc(p.by)}'s pick${p.options?.length > 1 ? ` · won with ${p.votes} of ${p.totalVotes} votes${p.tie ? ' (tie broken at random)' : ''}` : ''}</div>
+        ${p.date ? `<div class="when">📅 ${esc(fmtDate(p.date))} <a href="${calendarLink(p)}" target="_blank" rel="noopener">Add to calendar</a></div>` : ''}
         ${p.why ? `<div class="why">“${esc(p.why)}” <b>— ${esc(p.by)}</b></div>` : ''}
         ${infoBlock(p)}
         ${p.theme ? `<div class="tag">Theme: ${esc(p.theme)}</div>` : ''}
@@ -86,6 +88,19 @@ function renderLatest() {
     try { await navigator.clipboard.writeText(msg); e.target.textContent = 'Copied!'; }
     catch { prompt('Copy this:', msg); }
   };
+}
+
+function calendarLink(p) {
+  const start = new Date(p.date);
+  const end = new Date(start.getTime() + ((infos[p.id]?.runtime || 120) + 30) * 60000);
+  const f = (d) => d.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+  const q = new URLSearchParams({
+    action: 'TEMPLATE',
+    text: `Movie club: ${p.title}`,
+    dates: `${f(start)}/${f(end)}`,
+    details: `${p.by}'s pick. https://majordudemedia.com`,
+  });
+  return 'https://calendar.google.com/calendar/render?' + q;
 }
 
 // ---------- this month: picker's options + voting ----------
@@ -123,7 +138,10 @@ function renderMonth() {
 }
 
 function pickerForm() {
-  if (!draft) draft = state.round ? state.round.options.map((o) => ({ ...o })) : [];
+  if (!draft) {
+    draft = state.round ? state.round.options.map((o) => ({ ...o })) : [];
+    draftDates = [0, 1, 2].map((i) => state.round?.dates?.[i] || '');
+  }
   return `<p>Choose 1 to 3 movies for everyone to vote on.${state.round ? ' <b>Changing your options resets the votes.</b>' : ''}</p>
     <div id="draft">${draft.map((m, i) => `<div class="row" style="align-items:flex-start">${posterImg(m)}<div class="grow"><div class="t">${esc(label(m))}</div>${seenTag(m)}${infoBlock(m)}
         <textarea class="draft-why" data-why="${i}" rows="2" maxlength="280" placeholder="Why this one? (optional)">${esc(m.why || '')}</textarea></div>
@@ -131,6 +149,10 @@ function pickerForm() {
     ${draft.length < 3 ? `<label for="oq">Add a movie (${draft.length}/3)</label>
       <div class="search"><input id="oq" placeholder="Search a title…" autocomplete="off"><div id="oqResults" class="results"></div></div>` : ''}
     ${ideasPanel()}
+    <div class="dates-pick">
+      <label>Possible watch dates <span class="note">(up to 3, everyone votes on these too)</span></label>
+      ${draftDates.map((d, i) => `<input type="datetime-local" data-date="${i}" value="${esc(d)}" step="900">`).join('')}
+    </div>
     <button id="openVote" ${draft.length ? '' : 'disabled'}>${draft.length === 1 ? "That's the one" : 'Open voting'}</button>
     ${state.round ? '<button class="ghost" id="cancelEdit">Cancel</button>' : ''}
     <div id="monthErr" class="err"></div>`;
@@ -139,9 +161,11 @@ function pickerForm() {
 function votingView(round) {
   const counts = round.options.map((_, i) => state.votes.filter((v) => v.choice === i).length);
   const mine = state.votes.find((v) => v.key === myKey());
-  const voted = new Set(state.votes.map((v) => v.key));
-  const waiting = state.meta.members.filter((m) => !voted.has(slug(m)));
-  const total = state.votes.length || 1;
+  const hasDates = (round.dates || []).length > 0;
+  const done = (v) => v && v.choice != null && (!hasDates || Array.isArray(v.dates));
+  const waiting = state.meta.members.filter((m) => !done(state.votes.find((v) => v.key === slug(m))));
+  const movieVotes = state.votes.filter((v) => v.choice != null).length;
+  const total = movieVotes || 1;
   const single = round.options.length === 1;
 
   let h = `<p>${esc(round.picker)} ${single ? 'picked one movie. Vote to lock it in.' : `picked ${round.options.length} options. Vote for the one you want to watch.`}</p>`;
@@ -157,11 +181,33 @@ function votingView(round) {
       </div>
       <button data-vote="${i}" ${!me ? 'disabled' : ''}>${mine && mine.choice === i ? '✓ Your vote' : 'Vote'}</button>
     </div>`).join('');
-  h += `<p class="note">${state.votes.length} voted${waiting.length ? ` · waiting on ${waiting.map(esc).join(', ')}` : ''}. Voting closes once everyone has voted.</p>`;
+  if (hasDates) h += datesView(round, mine);
+  h += `<p class="note">${waiting.length ? `Waiting on ${waiting.map(esc).join(', ')}` : 'Everyone has voted'}. Voting closes once everyone has voted${hasDates ? ' on a movie and the dates' : ''}.</p>`;
   if (!me) h += '<p class="note">Pick your name at the top to vote.</p>';
   if (isPicker()) h += '<button class="ghost" id="editOptions">Change my options</button>';
   h += '<div id="monthErr" class="err"></div>';
   return h;
+}
+
+const fmtDate = (d, opts = {}) => (d ? new Date(d).toLocaleString(undefined, {
+  weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', ...opts,
+}) : '');
+
+function datesView(round, mine) {
+  const mineDates = Array.isArray(mine?.dates) ? mine.dates : null;
+  const rows = round.dates.map((d, i) => {
+    const who = state.votes.filter((v) => (v.dates || []).includes(i)).map((v) => v.name);
+    const on = mineDates?.includes(i);
+    return `<div class="date-row ${on ? 'mine' : ''}">
+      <div class="grow"><div class="t">${esc(fmtDate(d))}</div>
+        <small class="note">${who.length ? `Works for ${who.map(esc).join(', ')}` : 'No one yet'}</small></div>
+      <button class="small ${on ? '' : 'ghost'}" data-dvote="${i}" ${!me ? 'disabled' : ''}>${on ? '✓ Works' : 'Works for me'}</button>
+    </div>`;
+  }).join('');
+  return `<h3 class="sub">When should we watch?</h3>
+    <p class="note" style="margin-top:0">Tap every date that works for you.</p>
+    ${rows}
+    <button class="small ghost" data-dnone="1" ${!me ? 'disabled' : ''} style="margin-top:8px">${mineDates && !mineDates.length ? '✓ None of these work' : 'None of these work'}</button>`;
 }
 
 function wireMonth() {
@@ -179,7 +225,7 @@ function wireMonth() {
   }
   $('#openVote')?.addEventListener('click', async () => {
     try {
-      await api('/api/options', { name: me, movies: draft });
+      await api('/api/options', { name: me, movies: draft, dates: draftDates.filter(Boolean) });
       draft = null;
       await load();
     } catch (e) { err(e.message); }
@@ -187,8 +233,22 @@ function wireMonth() {
   $('#cancelEdit')?.addEventListener('click', () => { draft = null; renderMonth(); });
   $('#editOptions')?.addEventListener('click', () => { draft = state.round.options.map((o) => ({ ...o })); renderMonth(); });
   wireIdeas();
+  document.querySelectorAll('[data-date]').forEach((t) => t.addEventListener('change', () => { draftDates[+t.dataset.date] = t.value; }));
   document.querySelectorAll('[data-why]').forEach((t) => t.addEventListener('input', () => { draft[+t.dataset.why].why = t.value; }));
 
+  const sendDates = async (dates) => {
+    try {
+      const r = await api('/api/vote', { name: me, dates });
+      await load();
+      if (r.closed) $('#latest').scrollIntoView({ behavior: 'smooth' });
+    } catch (e) { err(e.message); }
+  };
+  document.querySelectorAll('[data-dvote]').forEach((b) => b.addEventListener('click', () => {
+    const cur = state.votes.find((v) => v.key === myKey())?.dates || [];
+    const i = +b.dataset.dvote;
+    sendDates(cur.includes(i) ? cur.filter((x) => x !== i) : [...cur, i]);
+  }));
+  document.querySelector('[data-dnone]')?.addEventListener('click', () => sendDates([]));
   document.querySelectorAll('[data-vote]').forEach((b) => b.addEventListener('click', async () => {
     try {
       const r = await api('/api/vote', { name: me, choice: +b.dataset.vote });
@@ -298,16 +358,23 @@ function ideasPanel() {
           <button class="small" data-idea="${i}" ${draft.length >= 3 || draft.some((d) => d.id === m.id) ? 'disabled' : ''}>${draft.some((d) => d.id === m.id) ? 'Added' : 'Add'}</button></div>`).join('')
       : `<div class="note">No matches streaming${chosen.length ? ' on your services' : ''} this time. Try "More ideas"${chosen.length ? ' or add more services' : ''}.</div>`;
   }
+  let theaterList = '';
+  if (ideas.theaters?.length && !ideas.loading) {
+    theaterList = `<h3 class="sub">In theaters now</h3>` + ideas.theaters.map((m, i) => `<div class="idea">${posterImg(m)}
+        <div class="grow"><div class="t">${esc(label(m))}</div>
+          <small class="note">${m.bam ? `<b>Playing at BAM</b>` : 'In theaters'}${m.because.length ? ` · Like ${m.because.map(esc).join(' and ')}` : ''}${m.rating ? ` · ★ ${m.rating.toFixed(1)}` : ''}</small></div>
+        <button class="small" data-tidea="${i}" ${draft.length >= 3 || draft.some((d) => d.id === m.id) ? 'disabled' : ''}>${draft.some((d) => d.id === m.id) ? 'Added' : 'Add'}</button></div>`).join('');
+  }
   return `<div class="ideas">
     <div class="ideas-head"><b>Need ideas?</b>
       <button class="small" id="getIdeas" ${ideas.loading ? 'disabled' : ''}>${ideas.list ? 'More ideas' : 'Show ideas'}</button></div>
     <p class="note" style="margin:4px 0 8px">${seeds.length
-      ? `Based on ${seeds.length} movie${seeds.length === 1 ? '' : 's'} from your watchlist${lbUser(myKey()) ? ' and Letterboxd' : ''}, and only what's streaming.`
-      : 'Add movies to your watchlist or link Letterboxd for ideas that match your taste. For now these are well-reviewed movies that are streaming.'}</p>
+      ? `Based on ${seeds.length} movie${seeds.length === 1 ? '' : 's'} from your watchlist${lbUser(myKey()) ? ' and Letterboxd' : ''}: what's streaming, plus what's in theaters.`
+      : 'Add movies to your watchlist or link Letterboxd for ideas that match your taste. For now these are well-reviewed movies that are streaming, plus what\'s in theaters.'}</p>
     <details id="svcBox" ${ideas.svcOpen ? 'open' : ''}><summary class="note">My streaming services: ${chosen.length ? esc(chosen.map((x) => x.name).join(', ')) : 'any'}</summary>
       <div class="svc">${ideas.services ? ideas.services.map((x) => `<button class="chip ${myServices.includes(x.id) ? 'on' : ''}" data-svc="${x.id}">${logo(x)}${esc(x.name)}</button>`).join('') : '<span class="note">Loading…</span>'}</div>
     </details>
-    <div id="ideaList">${list}</div>
+    <div id="ideaList">${ideas.list ? '<h3 class="sub">Streaming</h3>' : ''}${list}${theaterList}</div>
   </div>`;
 }
 
@@ -321,6 +388,7 @@ async function fetchIdeas() {
   try {
     const r = await api('/api/ideas', { seeds: tasteSeeds(), exclude: ideaExcludes(), services: myServices, round: ideas.round });
     ideas.list = r.ideas;
+    ideas.theaters = r.theaters || [];
     ideas.round += 1;
   } catch (e) { ideas.error = e.message; }
   ideas.loading = false;
@@ -338,6 +406,11 @@ function wireIdeas() {
     myServices = myServices.includes(id) ? myServices.filter((x) => x !== id) : [...myServices, id];
     store.set('mdm_services', JSON.stringify(myServices));
     ideas.round = 0;
+    renderMonth();
+  }));
+  document.querySelectorAll('[data-tidea]').forEach((b) => b.addEventListener('click', () => {
+    const m = ideas.theaters[+b.dataset.tidea];
+    if (draft.length < 3 && !draft.some((d) => d.id === m.id)) draft.push({ id: m.id, title: m.title, year: m.year, poster: m.poster });
     renderMonth();
   }));
   document.querySelectorAll('[data-idea]').forEach((b) => b.addEventListener('click', () => {
@@ -367,12 +440,21 @@ function infoHtml(d) {
   const rt = d.runtime ? `${Math.floor(d.runtime / 60)}h ${d.runtime % 60}m` : '';
   const meta = [d.genres.slice(0, 3).join(', '), rt].filter(Boolean).join(' · ');
   const w = d.watch;
-  const anywhere = w.stream.length || w.free.length || w.rent.length || w.buy.length;
+  const anywhere = w.stream.length || w.free.length || w.rent.length;
   return `${meta ? `<div class="genres">${esc(meta)}</div>` : ''}
     ${d.overview ? `<div class="overview" title="Tap to expand">${esc(d.overview)}</div>` : ''}
     ${provRow('Stream', w.stream, w.link)}${provRow('Free', w.free, w.link)}
-    ${!w.stream.length && !w.free.length ? provRow('Rent', w.rent.length ? w.rent : w.buy, w.link) : ''}
-    ${anywhere ? '' : `<div class="providers"><span class="none">Not streaming in the ${esc(d.region)} right now</span></div>`}`;
+    ${provRow('Rent', w.rent, w.link)}
+    ${anywhere || d.theaters ? '' : `<div class="providers"><span class="none">Not streaming or for rent in the ${esc(d.region)} right now</span></div>`}
+    ${d.theaters ? theaterHtml(d.theaters) : ''}`;
+}
+
+function theaterHtml(t) {
+  return `<div class="theater">🎟️ <b>In theaters.</b>
+    ${t.bam ? `<a href="${esc(t.bam.url)}" target="_blank" rel="noopener"><b>Playing at BAM</b> — showtimes & tickets</a>`
+      : '<span class="note">Not on BAM\'s Now Playing list.</span>'}
+    <div class="note"><a href="${esc(t.google)}" target="_blank" rel="noopener">All showtimes near ${esc(t.zip)}</a> · <a href="${esc(t.fandango)}" target="_blank" rel="noopener">Fandango</a></div>
+  </div>`;
 }
 
 function paintInfo(id) {

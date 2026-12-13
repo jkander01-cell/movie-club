@@ -50,13 +50,17 @@ async function load(fillSettings) {
   if (!meta.members.length) s = '<p class="note">Add your members above to get started.</p>';
   else if (!round) s = `<p><b>${esc(state.picker)}</b> hasn't chosen their options yet.</p>`;
   else {
-    const voted = new Set(votes.map((v) => v.key));
-    const waiting = meta.members.filter((m) => !voted.has(slug(m)));
+    const hasDates = (round.dates || []).length > 0;
+    const done = (v) => v && v.choice != null && (!hasDates || Array.isArray(v.dates));
+    const waiting = meta.members.filter((m) => !done(votes.find((v) => v.key === slug(m))));
     s = `<p><b>${esc(round.picker)}</b>'s options:</p>` + round.options.map((m, i) => {
       const who = votes.filter((v) => v.choice === i).map((v) => v.name);
       return `<div class="row">${posterImg(m)}<div class="grow"><div class="t">${esc(label(m))}</div>
         <small>${who.length} vote${who.length === 1 ? '' : 's'}${who.length ? ': ' + who.map(esc).join(', ') : ''}</small>${m.why ? `<small>“${esc(m.why)}”</small>` : ''}</div></div>`;
-    }).join('') + `<p class="note">${waiting.length ? 'Still waiting on ' + waiting.map(esc).join(', ') : 'Everyone has voted.'}</p>`;
+    }).join('') + (hasDates ? '<p style="margin-bottom:4px"><b>Dates:</b></p>' + round.dates.map((d, i) => {
+      const who = votes.filter((v) => (v.dates || []).includes(i)).map((v) => v.name);
+      return `<div class="note">${esc(new Date(d).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))}: ${who.length} (${who.map(esc).join(', ') || 'no one'})</div>`;
+    }).join('') : '') + `<p class="note">${waiting.length ? 'Still waiting on ' + waiting.map(esc).join(', ') : 'Everyone has voted.'}</p>`;
   }
   $('#status').innerHTML = s;
   $('#finalize').disabled = !round;
@@ -109,7 +113,7 @@ $('#finalize').addEventListener('click', () => run(async () => {
   if (!confirm('Close voting now and lock in the leader?')) return;
   const { pick } = await admin('finalize');
   $('#result').innerHTML = `<div class="pick" style="margin-top:14px">${posterImg(pick, 'poster big', 'w342')}<div>
-    <div class="title">${esc(pick.title)}</div><div class="note">${esc(pick.by)}'s pick · ${pick.votes}/${pick.totalVotes} votes${pick.tie ? ' · tie broken at random' : ''}</div></div></div>`;
+    <div class="title">${esc(pick.title)}</div><div class="note">${esc(pick.by)}'s pick · ${pick.votes}/${pick.totalVotes} votes${pick.tie ? ' · tie broken at random' : ''}</div>${pick.date ? `<div class="when">📅 ${esc(new Date(pick.date).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))}</div>` : ''}</div></div>`;
   const msg = announcement(pick);
   $('#sms').href = 'sms:?&body=' + encodeURIComponent(msg);
   $('#mail').href = 'mailto:?subject=' + encodeURIComponent('Movie club pick: ' + pick.title) + '&body=' + encodeURIComponent(msg);

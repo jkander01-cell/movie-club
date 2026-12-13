@@ -7,8 +7,8 @@ const DB_TOKEN = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST
 
 export const K = {
   meta: 'mc:meta',     // string: JSON { theme, members: [names in turn order], turn: index }
-  round: 'mc:round',   // string: JSON { picker, options: [movie], openedAt }
-  votes: 'mc:votes',   // hash: voter slug -> JSON { name, choice: option index, at }
+  round: 'mc:round',   // string: JSON { picker, options: [movie], dates: ['YYYY-MM-DDTHH:MM'], openedAt }
+  votes: 'mc:votes',   // hash: voter slug -> JSON { name, choice: option index | null, dates: [date indexes] | null, at }
   picks: 'mc:picks',   // list: newest pick first, JSON
   watch: 'mc:watch',   // hash: member slug -> JSON { name, movies: [] }
   letterboxd: 'mc:letterboxd', // hash: member slug -> Letterboxd username
@@ -78,10 +78,26 @@ export function parseRound(raw) {
 // Count votes per option. Ties are broken at random.
 export function tally(round, voteEntries) {
   const counts = round.options.map(() => 0);
-  for (const [, v] of voteEntries) if (counts[v.choice] !== undefined) counts[v.choice] += 1;
+  for (const [, v] of voteEntries) if (v.choice != null && counts[v.choice] !== undefined) counts[v.choice] += 1;
   const top = Math.max(...counts);
   const leaders = counts.map((c, i) => (c === top ? i : -1)).filter((i) => i >= 0);
   return { counts, winner: leaders[randomIndex(leaders.length)], tie: leaders.length > 1 };
+}
+
+// Date votes: each person marks every date that works. Most votes wins; ties go to the earliest date.
+export function tallyDates(round, voteEntries) {
+  const dates = Array.isArray(round.dates) ? round.dates : [];
+  const counts = dates.map(() => 0);
+  for (const [, v] of voteEntries) for (const i of v.dates || []) if (counts[i] !== undefined) counts[i] += 1;
+  if (!dates.length) return { counts, winner: -1 };
+  const top = Math.max(...counts);
+  return { counts, winner: counts.indexOf(top) };
+}
+
+// Has this person finished voting? (picked a movie, and answered the dates if there are any)
+export function doneVoting(round, v) {
+  if (!v || v.choice == null) return false;
+  return !(round.dates && round.dates.length) || Array.isArray(v.dates);
 }
 
 // Close voting: record the winner, pass the turn to the next person, clear the round.
@@ -92,12 +108,16 @@ export async function finalize() {
   if (!round || !round.options.length) throw new Error('There are no options to vote on yet.');
   const votes = hashEntries(votesFlat);
   const { counts, winner, tie } = tally(round, votes);
+  const dt = tallyDates(round, votes);
   const pick = {
     ...round.options[winner],
     by: round.picker,
     theme: meta.theme || '',
     votes: counts[winner],
-    totalVotes: votes.length,
+    totalVotes: votes.filter(([, v]) => v.choice != null).length,
+    date: dt.winner >= 0 ? round.dates[dt.winner] : '',
+    dateVotes: dt.winner >= 0 ? dt.counts[dt.winner] : 0,
+    dates: (round.dates || []).map((d, i) => ({ date: d, votes: dt.counts[i] })),
     options: round.options.map((o, i) => ({ title: o.title, year: o.year, why: o.why || '', votes: counts[i] })),
     tie,
     at: Date.now(),
@@ -159,6 +179,57 @@ export function randomIndex(n) {
 }
 
 export const REGION = (process.env.WATCH_REGION || 'US').toUpperCase();
+export const SHOWTIMES_ZIP = String(process.env.SHOWTIMES_ZIP || '11217').replace(/[^0-9A-Za-z ]/g, '').slice(0, 10);
+
+const norm = (t) => String(t || '').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '')
+  .replace(/&amp;/g, '&').replace(/&[a-z]+;|&#\d+;/g, '').replace(/[‘’']/g, '')
+  .replace(/[^a-z0-9]+/g, ' ').trim();
+
+// What's at BAM, read from the public film page (bam.org/film). Each film there is a link like
+// /film/2026/paper-tiger whose text reads "Film Paper Tiger Now Playing ...".
+// Cached for a few hours per server instance.
+let bamCache = { at: 0, films: [] };
+export async function bamFilms() {
+  if (Date.now() - bamCache.at < 3 * 3600 * 1000) return bamCache.films;
+  try {
+    const r = await fetch('https://www.bam.org/film', { headers: { 'User-Agent': 'our-cool-ass-movie-club (majordudemedia.com)', Accept: 'text/html' } });
+    if (!r.ok) throw new Error(String(r.status));
+    const html = await r.text();
+    const bySlug = new Map();
+    for (const m of html.matchAll(/<a[^>]+href="([^"]*\/film\/[^"#?]+)"[^>]*>([\s\S]*?)<\/a>/gi)) {
+      const href = m[1].startsWith('http') ? m[1] : 'https://www.bam.org' + m[1];
+      const slugPart = href.replace(/\/+$/, '').split('/').pop();
+      const label = norm(m[2].replace(/<[^>]+>/g, ' '));
+      const f = bySlug.get(href) || { url: href, slug: slugPart.replace(/-/g, ' '), labels: [] };
+      if (label) f.labels.push(label);
+      bySlug.set(href, f);
+    }
+    bamCache = { at: Date.now(), films: [...bySlug.values()] };
+  } catch {
+    bamCache = { at: Date.now() - 2.5 * 3600 * 1000, films: [] }; // try again in ~30 min
+  }
+  return bamCache.films;
+}
+
+// Is this title playing at BAM now? Matches the film's link address or the start of its listing text.
+export async function atBam(title) {
+  const t = norm(title);
+  if (t.length < 2) return null;
+  const films = await bamFilms();
+  const hit = films.find((f) => f.slug === t || f.labels.some((l) => l === t || l.startsWith(`film ${t} `) || l === `film ${t}`));
+  // the page also lists earlier films from the year, so only count ones marked "Now Playing"
+  if (!hit || !hit.labels.some((l) => l.includes(' now playing'))) return null;
+  return { url: hit.url, nowPlaying: true };
+}
+
+export function showtimeLinks(title, year) {
+  const q = encodeURIComponent(`${title} showtimes near ${SHOWTIMES_ZIP}`);
+  return {
+    zip: SHOWTIMES_ZIP,
+    google: `https://www.google.com/search?q=${q}`,
+    fandango: `https://www.fandango.com/${encodeURIComponent(SHOWTIMES_ZIP)}_movietimes`,
+  };
+}
 
 // GET from TMDB with either a v3 API key or a v4 read token in TMDB_API_KEY
 export async function tmdb(path) {

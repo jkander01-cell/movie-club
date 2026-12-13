@@ -15,7 +15,7 @@ export default async function handler(req, res) {
     const letterboxd = {};
     for (let i = 0; lbFlat && i < lbFlat.length; i += 2) letterboxd[lbFlat[i]] = lbFlat[i + 1];
     const meta = parseMeta(metaRaw);
-    const votes = hashEntries(votesFlat).map(([key, v]) => ({ key, name: v.name, choice: v.choice }));
+    const votes = hashEntries(votesFlat).map(([key, v]) => ({ key, name: v.name, choice: v.choice ?? null, dates: Array.isArray(v.dates) ? v.dates : null }));
     const pickList = (picks || []).map((p) => { try { return JSON.parse(p); } catch { return null; } }).filter(Boolean);
     const watchlists = hashEntries(watch)
       .map(([key, w]) => ({ key, name: w.name, movies: w.movies || [] }))

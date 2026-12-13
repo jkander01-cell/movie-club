@@ -4,11 +4,13 @@ A movie club for people who want to watch more movies with friends.
 Lives at **majordudemedia.com**.
 
 - Each month it's one person's turn. They choose 1 to 3 movies (TMDB search with posters).
-- Everyone votes. When the whole club has voted, voting closes and the winner becomes the movie. Ties are broken at random.
+- The picker can also propose up to 3 watch dates. Everyone marks every date that works for them; the date with the most votes wins (ties go to the earliest).
+- Everyone votes. When the whole club has voted on a movie (and the dates), voting closes and the winner becomes the movie. Ties are broken at random. The latest pick shows the date with an "Add to calendar" link.
 - Then the turn passes to the next person on the list.
 - The organizer sets the members, the turn order and an optional theme for the month.
 - Each option shows its genres, runtime, a short summary, and where it's streaming in the US (streaming data from JustWatch via TMDB). The picker can add a note on why they chose each one.
-- Whoever's picking can hit "Need ideas?" for suggestions based on their watchlist and well-rated Letterboxd films, limited to what's streaming on the services they check off.
+- Movies in theaters show a "Playing at BAM" link when they're on BAM's Now Playing list (read from bam.org/film), plus links to all showtimes near 11217 and Fandango. Live showtimes for every theater would need a paid showtimes service.
+- Whoever's picking can hit "Need ideas?" for suggestions based on their watchlist and well-rated Letterboxd films, limited to what's streaming on the services they check off, plus a list of what's in theaters now (BAM first).
 - Everyone keeps a watchlist. The picker can turn watchlist movies into options with one tap.
 - Anyone can add their Letterboxd username. The site links their profile, shows what the club watched recently (from each person's public Letterboxd diary feed), and flags "Seen by…" on this month's options.
 - Organizer page at `/organizer` (passcode only). The homepage links to it with the small ✦ in the footer.
@@ -51,6 +53,7 @@ All the API routes run through one function on purpose: Vercel's free Hobby plan
    - `TMDB_API_KEY`: from themoviedb.org → Settings → API (the API Key or the Read Access Token both work). Reuse the one from the old site if you still have it.
    - `ADMIN_PASSCODE`: whatever you want the organizer passcode to be.
    - `WATCH_REGION` (optional): two-letter country code for streaming info. Defaults to `US`.
+   - `SHOWTIMES_ZIP` (optional): ZIP code for the showtimes links. Defaults to `11217`.
 5. **Redeploy.** Deployments → ⋯ on the latest → Redeploy, so the new variables take effect.
 6. **Domain.** majordudemedia.com should already point at this Vercel project. If not: Settings → Domains → add `majordudemedia.com`, then copy the DNS records Vercel shows into GoDaddy → DNS.
 

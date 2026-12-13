@@ -7,7 +7,7 @@
 // then keep only movies streaming on the picker's services (or anywhere, if they chose none).
 // With no seeds, it falls back to well-reviewed movies that are streaming.
 // Streaming data is from JustWatch via TMDB.
-import { tmdb, REGION, body, send, fail } from './_lib.js';
+import { tmdb, REGION, body, send, fail, atBam } from './_lib.js';
 
 const STREAMING = ['flatrate', 'free', 'ads'];
 const SEEDS_PER_ROUND = 6;
@@ -75,7 +75,7 @@ export default async function handler(req, res) {
     const add = (m, score, because) => {
       if (!m?.id || exclude.has(m.id) || !m.poster_path || (m.vote_count || 0) < 50) return;
       if (m.release_date && m.release_date > today) return;
-      const c = candidates.get(m.id) || { movie: short(m), score: 0, because: [] };
+      const c = candidates.get(m.id) || { movie: short(m), score: 0, because: [], genres: m.genre_ids || [] };
       c.score += score;
       if (because && !c.because.includes(because)) c.because.push(because);
       candidates.set(m.id, c);
@@ -116,6 +116,32 @@ export default async function handler(req, res) {
         link: c.watch.link,
       }));
 
-    send(res, 200, { region: REGION, ideas, usedSeeds: pick.map((s) => s.title) });
+    // 4. in theaters now: rank TMDB's "now playing" by how well its genres match the picker's taste
+    const genreWeight = {};
+    for (const c of candidates.values()) for (const g of c.genres || []) genreWeight[g] = (genreWeight[g] || 0) + c.score;
+    const playing = [];
+    for (const page of [1, 2]) {
+      const j = await tmdb(`/movie/now_playing?region=${REGION}&page=${page}`).catch(() => ({ results: [] }));
+      playing.push(...(j.results || []));
+    }
+    const seenIds = new Set();
+    const theaterPool = playing
+      .filter((m) => m.poster_path && !exclude.has(m.id) && !seenIds.has(m.id) && seenIds.add(m.id))
+      .map((m) => ({
+        m,
+        score: (m.genre_ids || []).reduce((t, g) => t + (genreWeight[g] || 0), 0)
+          + (candidates.has(m.id) ? 50 : 0) + (m.vote_average || 0) / 2 + Math.log10((m.popularity || 1) + 1),
+      }))
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 6 + (round % 3) * 2);
+    const theaters = (await Promise.all(theaterPool.slice(-6).map(async ({ m }) => ({
+      ...short(m),
+      because: candidates.get(m.id)?.because.slice(0, 2) || [],
+      bam: await atBam(m.title),
+    }))))
+      .sort((a, b) => (b.bam ? 1 : 0) - (a.bam ? 1 : 0))
+      .slice(0, 5);
+
+    send(res, 200, { region: REGION, ideas, theaters, usedSeeds: pick.map((s) => s.title) });
   } catch (e) { fail(res, e); }
 }

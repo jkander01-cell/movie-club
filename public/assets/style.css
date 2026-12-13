@@ -216,3 +216,16 @@ details.lb summary .note { overflow: hidden; text-overflow: ellipsis; white-spac
 .idea .poster { width: 42px; height: 63px; }
 .idea button { flex: none; }
 .idea .providers img { width: 22px; height: 22px; }
+
+/* watch dates + theaters */
+h3.sub { font-size: 12px; letter-spacing: 2px; text-transform: uppercase; color: var(--navy); margin: 18px 0 6px; }
+.dates-pick { margin-top: 14px; }
+.dates-pick input { margin-bottom: 6px; }
+.date-row { display: flex; gap: 10px; align-items: center; padding: 8px 10px; margin: 6px 0; border: 2px solid var(--line); border-radius: 10px; background: #fff; }
+.date-row.mine { border-color: var(--teal); background: #eefaf6; }
+.date-row .grow { flex: 1; min-width: 0; }
+.date-row button { margin: 0; flex: none; }
+.when { margin-top: 6px; font-weight: 600; }
+.when a { font-weight: 400; font-size: 14px; margin-left: 6px; }
+.theater { margin-top: 8px; padding: 8px 10px; border-radius: 10px; background: #fff4dc; border: 1px solid var(--mustard); font-size: 14px; }
+.theater a { color: var(--navy); }

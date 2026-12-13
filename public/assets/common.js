@@ -61,6 +61,7 @@ export function movieSearch(input, resultsEl, onPick) {
 
 export function announcement(pick) {
   return `🎬 our cool ass movie club is watching "${label(pick)}" (${pick.by}'s pick).`
+    + (pick.date ? `\nWhen: ${new Date(pick.date).toLocaleString(undefined, { weekday: 'long', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}` : '')
     + (pick.theme ? `\nTheme: ${pick.theme}` : '')
     + `\nLet's find a time to watch it! https://majordudemedia.com`;
 }

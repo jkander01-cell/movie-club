@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>our cool ass movie club</title>
+<meta name="description" content="A movie club for people who want to watch more movies with friends.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎬</text></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Jost:wght@400;500;600;700&family=Playfair+Display:wght@700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/assets/style.css">
+</head>
+<body>
+<div class="stripe"></div>
+<header class="hero">
+  <h1>our cool ass movie club</h1>
+  <p>A movie club for people who want to watch more movies with friends.</p>
+</header>
+
+<main>
+  <div class="whoami card">
+    <label for="who">Who are you?</label>
+    <div id="whoWrap"></div>
+    <div id="lbWrap" class="hidden">
+      <label for="lb">Your Letterboxd username <span class="note">(optional)</span></label>
+      <div class="inline">
+        <input id="lb" maxlength="40" placeholder="e.g. davidehrlich" autocomplete="off">
+        <button id="lbSave" class="ghost">Save</button>
+      </div>
+      <div id="lbMsg" class="note"></div>
+    </div>
+  </div>
+
+  <div id="themeCard" class="card theme hidden">
+    <div class="label">This month's theme</div>
+    <div class="value" id="themeText"></div>
+  </div>
+
+  <section id="latest" class="card hidden"></section>
+
+  <section class="card">
+    <h2>This month</h2>
+    <div id="month"></div>
+  </section>
+
+  <section id="recentCard" class="card hidden">
+    <h2>Recently watched on Letterboxd</h2>
+    <div id="recent"></div>
+  </section>
+
+  <section class="card">
+    <h2>Watchlists</h2>
+    <p class="note" style="margin-top:0">Movies each of us wants to see.</p>
+    <div class="chips" id="chips"></div>
+    <div id="myAdd" class="hidden">
+      <label for="wq">Add to my watchlist</label>
+      <div class="search">
+        <input id="wq" placeholder="Search a title…" autocomplete="off">
+        <div id="wqResults" class="results"></div>
+      </div>
+    </div>
+    <div id="watchErr" class="err"></div>
+    <div class="grid" id="watchGrid"></div>
+  </section>
+
+  <section id="pastCard" class="card hidden">
+    <h2>Past picks</h2>
+    <div id="past"></div>
+  </section>
+</main>
+
+<footer>
+  Major Dude Media · est. 2026 <a class="quiet" href="/organizer" aria-label="Organizer">✦</a>
+  <div class="credits">Movie info from <a href="https://www.themoviedb.org" target="_blank" rel="noopener">TMDB</a>. Streaming info from <a href="https://www.justwatch.com" target="_blank" rel="noopener">JustWatch</a>.
+  This site uses the TMDB API but is not endorsed or certified by TMDB.</div>
+</footer>
+<div class="stripe"></div>
+
+<script type="module" src="/assets/home.js"></script>
+</body>
+</html>

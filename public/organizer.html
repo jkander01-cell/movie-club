@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Organizer — our cool ass movie club</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎟️</text></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Jost:wght@400;500;600;700&family=Playfair+Display:wght@700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/assets/style.css">
+</head>
+<body>
+<div class="stripe"></div>
+<header class="hero" style="padding:26px 16px 22px">
+  <h1 style="font-size:40px">Organizer</h1>
+</header>
+
+<main>
+  <section id="lock" class="card">
+    <h2>Passcode</h2>
+    <form id="lockForm">
+      <input id="pass" type="password" autocomplete="current-password" placeholder="Organizer passcode">
+      <button>Unlock</button>
+      <div id="lockErr" class="err"></div>
+    </form>
+  </section>
+
+  <div id="panel" class="hidden">
+    <section class="card">
+      <h2>Members & turn order</h2>
+      <label for="members">One name per line, in the order you'll take turns</label>
+      <textarea id="members" class="members" rows="7" placeholder="JK&#10;Sam&#10;Alex"></textarea>
+      <label for="theme">This month's theme <span class="note">(optional)</span></label>
+      <input id="theme" maxlength="120" placeholder="e.g. Trains, trips and family feuds">
+      <button id="saveSettings">Save</button>
+      <span id="saved" class="note"></span>
+    </section>
+
+    <section class="card">
+      <h2>This month</h2>
+      <div id="status"></div>
+      <label for="turnSel">Whose turn is it?</label>
+      <select id="turnSel"></select>
+      <div>
+        <button id="finalize">Close voting now</button>
+        <button class="ghost" id="skip">Skip to next person</button>
+        <button class="ghost" id="resetRound">Clear options & votes</button>
+      </div>
+      <div id="result"></div>
+      <div id="announce" class="hidden">
+        <button class="ghost" id="copy">Copy announcement</button>
+        <a class="btn ghost" id="sms" href="#">Text it</a>
+        <a class="btn ghost" id="mail" href="#">Email it</a>
+      </div>
+      <div id="monthErr" class="err"></div>
+    </section>
+
+    <section class="card">
+      <h2>Past picks</h2>
+      <div id="picks"></div>
+    </section>
+
+    <section class="card">
+      <h2>Start fresh</h2>
+      <p class="note" style="margin-top:0">Erases every pick, vote, watchlist and Letterboxd link. The member list and turn order stay. Use this after testing.</p>
+      <button class="danger" id="eraseAll">Erase everything</button>
+    </section>
+
+    <p class="note"><a href="/">← Back to the site</a> · <a href="#" id="logout">Lock</a></p>
+  </div>
+</main>
+<div class="stripe"></div>
+
+<script type="module" src="/assets/organizer.js"></script>
+</body>
+</html>

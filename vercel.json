@@ -1,0 +1,12 @@
+{
+  "cleanUrls": true,
+  "rewrites": [
+    { "source": "/api/:route*", "destination": "/api?route=:route*" }
+  ],
+  "headers": [
+    {
+      "source": "/organizer",
+      "headers": [{ "key": "X-Robots-Tag", "value": "noindex" }]
+    }
+  ]
+}

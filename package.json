@@ -1,0 +1,10 @@
+{
+  "name": "major-dude-media",
+  "version": "2.0.0",
+  "private": true,
+  "description": "Major Dude Media — a movie club for people who want to watch more movies with friends.",
+  "type": "module",
+  "engines": {
+    "node": ">=18"
+  }
+}

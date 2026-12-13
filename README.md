@@ -1,0 +1,70 @@
+# our cool ass movie club
+
+A movie club for people who want to watch more movies with friends.
+Lives at **majordudemedia.com**.
+
+- Each month it's one person's turn. They choose 1 to 3 movies (TMDB search with posters).
+- Everyone votes. When the whole club has voted, voting closes and the winner becomes the movie. Ties are broken at random.
+- Then the turn passes to the next person on the list.
+- The organizer sets the members, the turn order and an optional theme for the month.
+- Each option shows its genres, runtime, a short summary, and where it's streaming in the US (streaming data from JustWatch via TMDB). The picker can add a note on why they chose each one.
+- Whoever's picking can hit "Need ideas?" for suggestions based on their watchlist and well-rated Letterboxd films, limited to what's streaming on the services they check off.
+- Everyone keeps a watchlist. The picker can turn watchlist movies into options with one tap.
+- Anyone can add their Letterboxd username. The site links their profile, shows what the club watched recently (from each person's public Letterboxd diary feed), and flags "Seen by…" on this month's options.
+- Organizer page at `/organizer` (passcode only). The homepage links to it with the small ✦ in the footer.
+
+No build step and no npm packages: plain HTML/CSS/JS plus a few Vercel serverless functions.
+
+## Folders
+
+```
+api/
+  index.js           the only serverless function: sends each /api/... request to a handler below
+server/              the handlers (not functions themselves)
+  _lib.js            shared helpers (database, TMDB, passcode check)
+  state.js           GET  /api/state       everything the homepage shows
+  search.js          GET  /api/search?q=   TMDB movie search
+  options.js         POST /api/options     the picker sets this month's 1 to 3 options
+  vote.js            POST /api/vote        cast or change a vote
+  watchlist.js       POST /api/watchlist   add or remove a watchlist movie
+  movie.js           GET  /api/movie?id=   genres, summary, runtime, where to stream
+  ideas.js           GET/POST /api/ideas   streaming services list / movie ideas for the picker
+  letterboxd.js      GET/POST /api/letterboxd  save a username / read someone's recent diary
+  admin.js           POST /api/admin       organizer actions (needs passcode)
+public/              everything the browser loads
+  index.html         homepage
+  organizer.html     organizer page
+  assets/            style.css, common.js, home.js, organizer.js
+package.json
+vercel.json          sends /api/* to api/index.js
+.env.example         the settings Vercel needs
+```
+
+All the API routes run through one function on purpose: Vercel's free Hobby plan allows only 12 functions per deployment. To add a route, put the handler in `server/` and register it in `api/index.js`.
+
+## Setup (one time)
+
+1. **Replace the repo contents.** Delete the old files in your GitHub repo and drop all of these in at the top level, then commit. Vercel redeploys on its own.
+2. **Project settings.** In Vercel → your project → Settings → Build & Deployment: Framework Preset **Other**, Build Command empty, Output Directory **public**.
+3. **Database.** Vercel → your project → **Storage** → Create / Connect → **Upstash for Redis** (free plan) → connect it to this project. This adds `KV_REST_API_URL` and `KV_REST_API_TOKEN` automatically.
+4. **Environment variables.** Vercel → Settings → Environment Variables, add:
+   - `TMDB_API_KEY`: from themoviedb.org → Settings → API (the API Key or the Read Access Token both work). Reuse the one from the old site if you still have it.
+   - `ADMIN_PASSCODE`: whatever you want the organizer passcode to be.
+   - `WATCH_REGION` (optional): two-letter country code for streaming info. Defaults to `US`.
+5. **Redeploy.** Deployments → ⋯ on the latest → Redeploy, so the new variables take effect.
+6. **Domain.** majordudemedia.com should already point at this Vercel project. If not: Settings → Domains → add `majordudemedia.com`, then copy the DNS records Vercel shows into GoDaddy → DNS.
+
+## Running a month
+
+1. Go to `/organizer`, enter the passcode, type everyone's names in turn order, add a theme if you want, and Save.
+2. Share majordudemedia.com. Everyone picks their name from "Who are you?" at the top.
+3. Whoever's turn it is adds 1 to 3 movies and opens voting.
+4. Everyone votes. When the last person votes, the winner shows up as "Now showing" and the turn moves on. Hit "Copy for the group chat" to send it.
+5. If someone's slow, the organizer page can close voting early, skip a turn, or jump to anyone's turn.
+6. After testing, use **Erase everything** on the organizer page. It wipes picks, votes, watchlists and Letterboxd links but keeps the member list.
+
+Names work like a simple sign-in: anyone can choose any name. That's fine for a group of friends; it isn't meant to be secure.
+
+Letterboxd: only films people log in their diary show up (about their last 50), and Letterboxd watchlists can't be imported. A real "Sign in with Letterboxd" needs API access, which Letterboxd grants by request (api@letterboxd.com).
+
+Upgrading from the first version: the old suggestion pool isn't used anymore. Watchlists and past picks carry over.

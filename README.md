@@ -4,8 +4,9 @@ A movie club for people who want to watch more movies with friends.
 Lives at **majordudemedia.com**.
 
 - Each month it's one person's turn. They choose 1 to 3 movies (TMDB search with posters).
-- The picker can also propose up to 3 watch dates. Everyone marks every date that works for them; the date with the most votes wins (ties go to the earliest).
-- Everyone votes. When the whole club has voted on a movie (and the dates), voting closes and the winner becomes the movie. Ties are broken at random. The latest pick shows the date with an "Add to calendar" link.
+- One movie a month. The organizer sets up to 3 watch dates for the month; the organizer page suggests weekend evenings (skipping big holidays) and can pick 3 automatically.
+- Everyone votes on the movie and marks every date that works. The date with the most votes wins (ties go to the earliest).
+- Voting closes when everyone has voted, or at 11:59 PM seven days before the first proposed date, whichever comes first. The deadline is checked whenever someone opens the site, so it closes on the next visit after the deadline. Ties are broken at random. The latest pick shows the date with an "Add to calendar" link.
 - Then the turn passes to the next person on the list.
 - The organizer sets the members, the turn order and an optional theme for the month.
 - Each option shows its genres, runtime, a short summary, and where it's streaming in the US (streaming data from JustWatch via TMDB). The picker can add a note on why they chose each one.
@@ -54,15 +55,16 @@ All the API routes run through one function on purpose: Vercel's free Hobby plan
    - `ADMIN_PASSCODE`: whatever you want the organizer passcode to be.
    - `WATCH_REGION` (optional): two-letter country code for streaming info. Defaults to `US`.
    - `SHOWTIMES_ZIP` (optional): ZIP code for the showtimes links. Defaults to `11217`.
+   - `CLUB_TIMEZONE` (optional): time zone for dates and the deadline. Defaults to `America/New_York`.
 5. **Redeploy.** Deployments → ⋯ on the latest → Redeploy, so the new variables take effect.
 6. **Domain.** majordudemedia.com should already point at this Vercel project. If not: Settings → Domains → add `majordudemedia.com`, then copy the DNS records Vercel shows into GoDaddy → DNS.
 
 ## Running a month
 
-1. Go to `/organizer`, enter the passcode, type everyone's names in turn order, add a theme if you want, and Save.
+1. Go to `/organizer`, enter the passcode, type everyone's names in turn order, add a theme if you want, and Save. Then pick this month's watch dates (or hit "Pick 3 for me") and Save dates.
 2. Share majordudemedia.com. Everyone picks their name from "Who are you?" at the top.
 3. Whoever's turn it is adds 1 to 3 movies and opens voting.
-4. Everyone votes. When the last person votes, the winner shows up as "Now showing" and the turn moves on. Hit "Copy for the group chat" to send it.
+4. Everyone votes on the movie and the dates by the deadline. When the last person votes (or the deadline passes), the winner shows up as "Now showing" and the turn moves on. Hit "Copy for the group chat" to send it.
 5. If someone's slow, the organizer page can close voting early, skip a turn, or jump to anyone's turn.
 6. After testing, use **Erase everything** on the organizer page. It wipes picks, votes, watchlists and Letterboxd links but keeps the member list.
 

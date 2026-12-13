@@ -5,11 +5,12 @@
 //   setTurn  { index }      jump the turn to someone
 //   skip                    pass the turn without picking a movie
 //   finalize                close voting now and record the winner
+//   setDates { dates }      set up to 3 watch dates for this month (resets date votes)
 //   resetRound              wipe this month's options and votes
 //   eraseAll                wipe picks, votes, watchlists, Letterboxd links (keeps members)
 //   deletePick { at }       remove a movie from the history
 import {
-  K, redis, pipeline, parseMeta, finalize, body, send, fail, passcodeOk, cleanName, slug,
+  K, redis, pipeline, parseMeta, parseDates, finalize, body, send, fail, passcodeOk, cleanName, slug, nowLocal,
 } from './_lib.js';
 
 export default async function handler(req, res) {
@@ -60,8 +61,23 @@ export default async function handler(req, res) {
         await pipeline([['SET', K.meta, JSON.stringify(meta)], ['DEL', K.round], ['DEL', K.votes]]);
         return send(res, 200, { ok: true });
 
-      case 'finalize':
-        return send(res, 200, { ok: true, pick: await finalize() });
+      case 'finalize': {
+        const pick = await finalize();
+        if (!pick) return send(res, 409, { error: 'Voting is already being closed. Refresh in a moment.' });
+        return send(res, 200, { ok: true, pick });
+      }
+
+      case 'setDates': {
+        const now = nowLocal();
+        const dates = [...new Set((Array.isArray(b.dates) ? b.dates : [])
+          .map((d) => String(d || '').trim().slice(0, 16))
+          .filter((d) => /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(d) && d > now))].sort().slice(0, 3);
+        const old = parseDates(await redis('GET', K.dates));
+        const cmds = [dates.length ? ['SET', K.dates, JSON.stringify({ dates, setAt: Date.now() })] : ['DEL', K.dates]];
+        if (JSON.stringify(old) !== JSON.stringify(dates)) cmds.push(['DEL', K.dateVotes]);
+        await pipeline(cmds);
+        return send(res, 200, { ok: true, dates });
+      }
 
       case 'eraseAll':
         // keeps members, turn order and theme; wipes everything people have added
@@ -69,6 +85,7 @@ export default async function handler(req, res) {
         await pipeline([
           ['SET', K.meta, JSON.stringify(meta)],
           ['DEL', K.round], ['DEL', K.votes], ['DEL', K.picks], ['DEL', K.watch], ['DEL', K.letterboxd],
+          ['DEL', K.dates], ['DEL', K.dateVotes],
         ]);
         return send(res, 200, { ok: true });
 

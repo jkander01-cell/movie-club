@@ -1,32 +1,51 @@
 // GET /api/state — everything the homepage needs in one call.
-import { K, pipeline, hashEntries, parseMeta, parseRound, picker, send, fail } from './_lib.js';
+// Also closes voting if the deadline has passed (there's no scheduler, so the next visit does it).
+import {
+  K, pipeline, hashEntries, parseMeta, parseRound, parseDates, picker, deadlineFor, pastDeadline, finalize,
+  nowLocal, send, fail,
+} from './_lib.js';
+
+const READ = [
+  ['GET', K.meta],
+  ['GET', K.round],
+  ['HGETALL', K.votes],
+  ['LRANGE', K.picks, '0', '49'],
+  ['HGETALL', K.watch],
+  ['HGETALL', K.letterboxd],
+  ['GET', K.dates],
+  ['HGETALL', K.dateVotes],
+];
 
 export default async function handler(req, res) {
   if (req.method !== 'GET') return send(res, 405, { error: 'Use GET' });
   try {
-    const [metaRaw, roundRaw, votesFlat, picks, watch, lbFlat] = await pipeline([
-      ['GET', K.meta],
-      ['GET', K.round],
-      ['HGETALL', K.votes],
-      ['LRANGE', K.picks, '0', '49'],
-      ['HGETALL', K.watch],
-      ['HGETALL', K.letterboxd],
-    ]);
+    let data = await pipeline(READ);
+    let closedByDeadline = false;
+    if (parseRound(data[1]) && pastDeadline(parseDates(data[6]))) {
+      if (await finalize()) closedByDeadline = true;
+      data = await pipeline(READ);
+    }
+    const [metaRaw, roundRaw, votesFlat, picks, watch, lbFlat, datesRaw, dateVotesFlat] = data;
+
+    const meta = parseMeta(metaRaw);
+    const dates = parseDates(datesRaw);
     const letterboxd = {};
     for (let i = 0; lbFlat && i < lbFlat.length; i += 2) letterboxd[lbFlat[i]] = lbFlat[i + 1];
-    const meta = parseMeta(metaRaw);
-    const votes = hashEntries(votesFlat).map(([key, v]) => ({ key, name: v.name, choice: v.choice ?? null, dates: Array.isArray(v.dates) ? v.dates : null }));
-    const pickList = (picks || []).map((p) => { try { return JSON.parse(p); } catch { return null; } }).filter(Boolean);
-    const watchlists = hashEntries(watch)
-      .map(([key, w]) => ({ key, name: w.name, movies: w.movies || [] }))
-      .sort((a, b) => a.name.localeCompare(b.name));
     send(res, 200, {
       meta,
       picker: picker(meta),
       round: parseRound(roundRaw),
-      votes,
-      picks: pickList,
-      watchlists,
+      votes: hashEntries(votesFlat).map(([key, v]) => ({ key, name: v.name, choice: v.choice ?? null })),
+      dates,
+      dateVotes: hashEntries(dateVotesFlat).map(([key, v]) => ({ key, name: v.name, dates: v.dates || [] })),
+      deadline: deadlineFor(dates),
+      pastDeadline: pastDeadline(dates),
+      now: nowLocal(),
+      closedByDeadline,
+      picks: (picks || []).map((p) => { try { return JSON.parse(p); } catch { return null; } }).filter(Boolean),
+      watchlists: hashEntries(watch)
+        .map(([key, w]) => ({ key, name: w.name, movies: w.movies || [] }))
+        .sort((a, b) => a.name.localeCompare(b.name)),
       letterboxd,
     });
   } catch (e) { fail(res, e); }

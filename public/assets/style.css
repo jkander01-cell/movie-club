@@ -229,3 +229,10 @@ h3.sub { font-size: 12px; letter-spacing: 2px; text-transform: uppercase; color:
 .when a { font-weight: 400; font-size: 14px; margin-left: 6px; }
 .theater { margin-top: 8px; padding: 8px 10px; border-radius: 10px; background: #fff4dc; border: 1px solid var(--mustard); font-size: 14px; }
 .theater a { color: var(--navy); }
+
+.deadline { display: inline-block; margin-bottom: 10px; padding: 4px 12px; border-radius: 99px; background: var(--blue); border: 2px solid var(--ink); font-size: 14px; }
+.deadline.soon { background: var(--orange); }
+.deadline.muted { background: var(--cream); border-color: var(--line); color: var(--mute); }
+
+.dates-head { display: flex; justify-content: space-between; align-items: center; margin: 14px 0 4px; }
+.dates-head button { margin: 0; }

@@ -36,6 +36,7 @@ $('#logout').addEventListener('click', (e) => {
 async function load(fillSettings) {
   state = await api('/api/state');
   const { meta, round, votes } = state;
+  syncDatesFromState();
   if (fillSettings) {
     $('#members').value = meta.members.join('\n');
     $('#theme').value = meta.theme || '';
@@ -47,22 +48,23 @@ async function load(fillSettings) {
   $('#turnSel').disabled = !meta.members.length;
 
   let s;
+  const dl = state.deadline ? `<p class="note">${state.pastDeadline ? 'Voting closed' : 'Voting closes'} ${esc(new Date(state.deadline).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))}.</p>` : '<p class="note">No watch dates set, so there\'s no deadline yet.</p>';
   if (!meta.members.length) s = '<p class="note">Add your members above to get started.</p>';
   else if (!round) s = `<p><b>${esc(state.picker)}</b> hasn't chosen their options yet.</p>`;
   else {
-    const hasDates = (round.dates || []).length > 0;
-    const done = (v) => v && v.choice != null && (!hasDates || Array.isArray(v.dates));
-    const waiting = meta.members.filter((m) => !done(votes.find((v) => v.key === slug(m))));
+    const hasDates = state.dates.length > 0;
+    const waiting = meta.members.filter((m) => !(votes.some((v) => v.key === slug(m) && v.choice != null)
+      && (!hasDates || state.dateVotes.some((v) => v.key === slug(m)))));
     s = `<p><b>${esc(round.picker)}</b>'s options:</p>` + round.options.map((m, i) => {
       const who = votes.filter((v) => v.choice === i).map((v) => v.name);
       return `<div class="row">${posterImg(m)}<div class="grow"><div class="t">${esc(label(m))}</div>
         <small>${who.length} vote${who.length === 1 ? '' : 's'}${who.length ? ': ' + who.map(esc).join(', ') : ''}</small>${m.why ? `<small>“${esc(m.why)}”</small>` : ''}</div></div>`;
-    }).join('') + (hasDates ? '<p style="margin-bottom:4px"><b>Dates:</b></p>' + round.dates.map((d, i) => {
-      const who = votes.filter((v) => (v.dates || []).includes(i)).map((v) => v.name);
+    }).join('') + (hasDates ? '<p style="margin-bottom:4px"><b>Dates:</b></p>' + state.dates.map((d, i) => {
+      const who = state.dateVotes.filter((v) => v.dates.includes(i)).map((v) => v.name);
       return `<div class="note">${esc(new Date(d).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))}: ${who.length} (${who.map(esc).join(', ') || 'no one'})</div>`;
     }).join('') : '') + `<p class="note">${waiting.length ? 'Still waiting on ' + waiting.map(esc).join(', ') : 'Everyone has voted.'}</p>`;
   }
-  $('#status').innerHTML = s;
+  $('#status').innerHTML = dl + s;
   $('#finalize').disabled = !round;
 
   $('#picks').innerHTML = state.picks.length
@@ -131,5 +133,126 @@ $('#eraseAll').addEventListener('click', () => run(async () => {
   $('#result').innerHTML = '';
   $('#announce').classList.add('hidden');
 }));
+
+// ---------- watch dates ----------
+let chosenDates = [];          // 'YYYY-MM-DDTHH:MM'
+let datesDirty = false;
+const pad = (n) => String(n).padStart(2, '0');
+const localStr = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+const fmt = (d, opts = {}) => new Date(d).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', ...opts });
+const SLOTS = { 5: [20, 0], 6: [19, 30], 0: [18, 0] };   // Fri 8 PM, Sat 7:30 PM, Sun 6 PM
+const MIN_LEAD_DAYS = 8;                                  // leave a full week to vote, plus a day to pick
+
+function deadlineOf(dates) {
+  if (!dates.length) return '';
+  const d = new Date([...dates].sort()[0].slice(0, 10) + 'T00:00');
+  d.setDate(d.getDate() - 7);
+  return localStr(d).slice(0, 10) + 'T23:59';
+}
+
+// Skip the big holidays: New Year's Eve and Day, July 4, Christmas Eve and Day, Thanksgiving weekend
+function isHoliday(d) {
+  const md = `${d.getMonth() + 1}-${d.getDate()}`;
+  if (['1-1', '7-4', '12-24', '12-25', '12-31'].includes(md)) return true;
+  if (d.getMonth() === 10) { // November: Thanksgiving is the 4th Thursday; skip Fri to Sun after it
+    const first = new Date(d.getFullYear(), 10, 1).getDay();
+    const thanksgiving = 1 + ((4 - first + 7) % 7) + 21;
+    if (d.getDate() > thanksgiving && d.getDate() <= thanksgiving + 3) return true;
+  }
+  return false;
+}
+
+// Weekend evenings in the chosen month that still leave a week to vote
+function suggestions(month) {
+  const [y, m] = month.split('-').map(Number);
+  const earliest = new Date(); earliest.setDate(earliest.getDate() + MIN_LEAD_DAYS);
+  const out = [];
+  for (let day = 1; day <= 31; day++) {
+    const d = new Date(y, m - 1, day);
+    if (d.getMonth() !== m - 1) break;
+    const slot = SLOTS[d.getDay()];
+    if (!slot || isHoliday(d)) continue;
+    d.setHours(slot[0], slot[1], 0, 0);
+    if (d < earliest) continue;
+    out.push(localStr(d));
+  }
+  return out;
+}
+
+// One Friday, one Saturday, one Sunday, spread over different weekends
+function autoPick(list) {
+  if (list.length <= 3) return list;
+  const byDay = (n) => list.filter((d) => new Date(d).getDay() === n);
+  const weeks = [...new Set(list.map((d) => Math.floor((new Date(d).getDate() - 1) / 7)))];
+  const want = [[6, weeks[0]], [5, weeks[Math.floor(weeks.length / 2)]], [0, weeks[weeks.length - 1]]];
+  const picked = [];
+  for (const [dow, wk] of want) {
+    const c = byDay(dow);
+    const hit = c.find((d) => Math.floor((new Date(d).getDate() - 1) / 7) === wk && !picked.includes(d)) || c.find((d) => !picked.includes(d));
+    if (hit) picked.push(hit);
+  }
+  for (const d of list) if (picked.length < 3 && !picked.includes(d)) picked.push(d);
+  return picked.sort();
+}
+
+function defaultMonth() {
+  const now = new Date();
+  const thisMonth = `${now.getFullYear()}-${pad(now.getMonth() + 1)}`;
+  const pickedThisMonth = (state?.picks || []).some((p) => p.date && p.date.startsWith(thisMonth));
+  if (!pickedThisMonth && suggestions(thisMonth).length >= 2) return thisMonth;
+  const n = new Date(now.getFullYear(), now.getMonth() + 1, 1);
+  return `${n.getFullYear()}-${pad(n.getMonth() + 1)}`;
+}
+
+function renderDates() {
+  const month = $('#monthSel').value;
+  const list = month ? suggestions(month) : [];
+  $('#suggest').innerHTML = list.length
+    ? list.map((d) => `<button class="chip ${chosenDates.includes(d) ? 'on' : ''}" data-sd="${d}">${esc(fmt(d))}</button>`).join('')
+    : '<span class="note">No weekend evenings left in this month with a week to vote. Try the next month or add your own.</span>';
+  $('#suggest').querySelectorAll('[data-sd]').forEach((b) => b.addEventListener('click', () => {
+    const d = b.dataset.sd;
+    if (chosenDates.includes(d)) chosenDates = chosenDates.filter((x) => x !== d);
+    else if (chosenDates.length < 3) chosenDates = [...chosenDates, d].sort();
+    datesDirty = true; renderDates();
+  }));
+  $('#chosenDates').innerHTML = chosenDates.length
+    ? chosenDates.map((d, i) => `<div class="row"><div class="grow t">${esc(fmt(d))}</div><button class="small ghost" data-rmd="${i}">Remove</button></div>`).join('')
+    : '<p class="note">No dates chosen yet.</p>';
+  $('#chosenDates').querySelectorAll('[data-rmd]').forEach((b) => b.addEventListener('click', () => {
+    chosenDates.splice(+b.dataset.rmd, 1); datesDirty = true; renderDates();
+  }));
+  const dl = deadlineOf(chosenDates);
+  $('#deadlinePreview').innerHTML = dl ? `Voting will close <b>${esc(fmt(dl))}</b>.${new Date(dl) < new Date() ? ' <span class="err">That\'s already passed. Pick later dates.</span>' : ''}` : '';
+  $('#autoPick').disabled = !list.length;
+}
+
+$('#monthSel').addEventListener('change', renderDates);
+$('#autoPick').addEventListener('click', () => {
+  chosenDates = autoPick(suggestions($('#monthSel').value)); datesDirty = true; renderDates();
+});
+$('#addCustom').addEventListener('click', () => {
+  const v = $('#customDate').value;
+  if (!v || chosenDates.includes(v) || chosenDates.length >= 3) return;
+  chosenDates = [...chosenDates, v].sort(); datesDirty = true; $('#customDate').value = ''; renderDates();
+});
+$('#saveDates').addEventListener('click', async () => {
+  const msg = $('#datesSaved');
+  if (state?.dateVotes?.length && !confirm('Changing the dates clears the date votes so far. Continue?')) return;
+  try {
+    const r = await admin('setDates', { dates: chosenDates });
+    chosenDates = r.dates; datesDirty = false;
+    msg.textContent = r.dates.length ? 'Saved.' : 'Dates cleared.';
+    setTimeout(() => { msg.textContent = ''; }, 2000);
+    await load();
+  } catch (e) { msg.textContent = e.message; }
+});
+
+function syncDatesFromState() {
+  if (datesDirty) return;
+  chosenDates = [...(state.dates || [])];
+  if (!$('#monthSel').value) $('#monthSel').value = chosenDates.length ? chosenDates[0].slice(0, 7) : defaultMonth();
+  renderDates();
+}
 
 if (pass) unlock(pass);

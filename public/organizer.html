@@ -39,6 +39,21 @@
     </section>
 
     <section class="card">
+      <h2>Watch dates</h2>
+      <p class="note" style="margin-top:0">Pick up to 3 dates for everyone to vote on. Voting closes at 11:59 PM, 7 days before the first one.</p>
+      <label for="monthSel">Month</label>
+      <input id="monthSel" type="month" style="width:200px">
+      <div class="dates-head"><b class="note">Suggested</b> <button class="small" id="autoPick">Pick 3 for me</button></div>
+      <div id="suggest" class="svc"></div>
+      <label for="customDate">Or add your own</label>
+      <div class="inline"><input id="customDate" type="datetime-local" step="900"><button class="ghost" id="addCustom">Add</button></div>
+      <div id="chosenDates"></div>
+      <div id="deadlinePreview" class="note"></div>
+      <button id="saveDates">Save dates</button>
+      <span id="datesSaved" class="note"></span>
+    </section>
+
+    <section class="card">
       <h2>This month</h2>
       <div id="status"></div>
       <label for="turnSel">Whose turn is it?</label>

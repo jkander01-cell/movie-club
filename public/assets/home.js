@@ -1,9 +1,8 @@
 import { $, esc, api, store, posterImg, label, movieSearch, announcement } from './common.js';
 
-let state = { meta: { theme: '', members: [], turn: 0 }, picker: '', round: null, votes: [], picks: [], watchlists: [], letterboxd: {} };
+let state = { meta: { theme: '', members: [], turn: 0 }, picker: '', round: null, votes: [], dates: [], dateVotes: [], deadline: '', pastDeadline: false, now: '', picks: [], watchlists: [], letterboxd: {} };
 const diaries = {};   // letterboxd username -> { entries, error, at }
 let draft = null;   // options the picker is lining up, before opening the vote
-let draftDates = ['', '', ''];   // up to 3 proposed watch dates ('YYYY-MM-DDTHH:MM')
 let viewing = '';   // whose watchlist is shown (slug)
 let me = store.get('mdm_name');
 
@@ -120,17 +119,22 @@ function renderMonth() {
   }
 
   const next = upNext();
-  let h = isPicker()
+  const monthName = state.dates.length ? new Date(state.dates[0]).toLocaleString(undefined, { month: 'long' }) : '';
+  $('#monthHead').textContent = monthName ? `${monthName} movie` : 'This month';
+  let h = deadlineBanner();
+  h += isPicker()
     ? '<div class="turn">It\'s <b>your</b> turn to pick.</div>'
     : `<div class="turn">It's <b>${esc(state.picker)}</b>'s turn to pick.</div>`;
 
-  if (isPicker() && (!round || draft)) {
+  if (isPicker() && (!round || draft) && !state.pastDeadline) {
     h += pickerForm();
   } else if (!round) {
-    h += `<p class="note">${esc(state.picker)} hasn't chosen the options yet.</p>`;
+    h += state.pastDeadline ? '<p class="note">The deadline passed before any movies were chosen. The organizer can set new dates.</p>' : `<p class="note">${esc(state.picker)} hasn't chosen the options yet${state.deadline && !state.pastDeadline ? `. They need to before ${esc(fmtDate(state.deadline, { weekday: 'short', hour: undefined, minute: undefined }))}` : ''}.</p>`;
   } else {
     h += votingView(round);
   }
+  if (state.dates.length) h += datesView();
+  h += waitingNote();
   if (next.length) h += `<p class="note" style="margin-bottom:0">Up next: ${next.map(esc).join(' → ')}</p>`;
   el.innerHTML = h;
   wireMonth();
@@ -140,19 +144,14 @@ function renderMonth() {
 function pickerForm() {
   if (!draft) {
     draft = state.round ? state.round.options.map((o) => ({ ...o })) : [];
-    draftDates = [0, 1, 2].map((i) => state.round?.dates?.[i] || '');
   }
-  return `<p>Choose 1 to 3 movies for everyone to vote on.${state.round ? ' <b>Changing your options resets the votes.</b>' : ''}</p>
+  return `<p>Choose 1 to 3 movies for everyone to vote on${state.deadline ? `, by ${esc(fmtDate(state.deadline, { weekday: 'short', hour: undefined, minute: undefined }))}` : ''}.${state.round ? ' <b>Changing your options resets the votes.</b>' : ''}</p>
     <div id="draft">${draft.map((m, i) => `<div class="row" style="align-items:flex-start">${posterImg(m)}<div class="grow"><div class="t">${esc(label(m))}</div>${seenTag(m)}${infoBlock(m)}
         <textarea class="draft-why" data-why="${i}" rows="2" maxlength="280" placeholder="Why this one? (optional)">${esc(m.why || '')}</textarea></div>
       <button class="small ghost" data-rm="${i}">Remove</button></div>`).join('') || '<div class="note">No movies yet.</div>'}</div>
     ${draft.length < 3 ? `<label for="oq">Add a movie (${draft.length}/3)</label>
       <div class="search"><input id="oq" placeholder="Search a title…" autocomplete="off"><div id="oqResults" class="results"></div></div>` : ''}
     ${ideasPanel()}
-    <div class="dates-pick">
-      <label>Possible watch dates <span class="note">(up to 3, everyone votes on these too)</span></label>
-      ${draftDates.map((d, i) => `<input type="datetime-local" data-date="${i}" value="${esc(d)}" step="900">`).join('')}
-    </div>
     <button id="openVote" ${draft.length ? '' : 'disabled'}>${draft.length === 1 ? "That's the one" : 'Open voting'}</button>
     ${state.round ? '<button class="ghost" id="cancelEdit">Cancel</button>' : ''}
     <div id="monthErr" class="err"></div>`;
@@ -161,9 +160,6 @@ function pickerForm() {
 function votingView(round) {
   const counts = round.options.map((_, i) => state.votes.filter((v) => v.choice === i).length);
   const mine = state.votes.find((v) => v.key === myKey());
-  const hasDates = (round.dates || []).length > 0;
-  const done = (v) => v && v.choice != null && (!hasDates || Array.isArray(v.dates));
-  const waiting = state.meta.members.filter((m) => !done(state.votes.find((v) => v.key === slug(m))));
   const movieVotes = state.votes.filter((v) => v.choice != null).length;
   const total = movieVotes || 1;
   const single = round.options.length === 1;
@@ -181,8 +177,6 @@ function votingView(round) {
       </div>
       <button data-vote="${i}" ${!me ? 'disabled' : ''}>${mine && mine.choice === i ? '✓ Your vote' : 'Vote'}</button>
     </div>`).join('');
-  if (hasDates) h += datesView(round, mine);
-  h += `<p class="note">${waiting.length ? `Waiting on ${waiting.map(esc).join(', ')}` : 'Everyone has voted'}. Voting closes once everyone has voted${hasDates ? ' on a movie and the dates' : ''}.</p>`;
   if (!me) h += '<p class="note">Pick your name at the top to vote.</p>';
   if (isPicker()) h += '<button class="ghost" id="editOptions">Change my options</button>';
   h += '<div id="monthErr" class="err"></div>';
@@ -193,21 +187,50 @@ const fmtDate = (d, opts = {}) => (d ? new Date(d).toLocaleString(undefined, {
   weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', ...opts,
 }) : '');
 
-function datesView(round, mine) {
-  const mineDates = Array.isArray(mine?.dates) ? mine.dates : null;
-  const rows = round.dates.map((d, i) => {
-    const who = state.votes.filter((v) => (v.dates || []).includes(i)).map((v) => v.name);
+function datesView() {
+  const mineDates = state.dateVotes.find((v) => v.key === myKey())?.dates ?? null;
+  const closed = state.pastDeadline;
+  const rows = state.dates.map((d, i) => {
+    const who = state.dateVotes.filter((v) => v.dates.includes(i)).map((v) => v.name);
     const on = mineDates?.includes(i);
     return `<div class="date-row ${on ? 'mine' : ''}">
       <div class="grow"><div class="t">${esc(fmtDate(d))}</div>
         <small class="note">${who.length ? `Works for ${who.map(esc).join(', ')}` : 'No one yet'}</small></div>
-      <button class="small ${on ? '' : 'ghost'}" data-dvote="${i}" ${!me ? 'disabled' : ''}>${on ? '✓ Works' : 'Works for me'}</button>
+      ${closed ? '' : `<button class="small ${on ? '' : 'ghost'}" data-dvote="${i}" ${!me ? 'disabled' : ''}>${on ? '✓ Works' : 'Works for me'}</button>`}
     </div>`;
   }).join('');
   return `<h3 class="sub">When should we watch?</h3>
-    <p class="note" style="margin-top:0">Tap every date that works for you.</p>
+    ${closed ? '' : '<p class="note" style="margin-top:0">Tap every date that works for you.</p>'}
     ${rows}
-    <button class="small ghost" data-dnone="1" ${!me ? 'disabled' : ''} style="margin-top:8px">${mineDates && !mineDates.length ? '✓ None of these work' : 'None of these work'}</button>`;
+    ${closed ? '' : `<button class="small ghost" data-dnone="1" ${!me ? 'disabled' : ''} style="margin-top:8px">${mineDates && !mineDates.length ? '✓ None of these work' : 'None of these work'}</button>`}`;
+}
+
+// days between two 'YYYY-MM-DD...' strings
+const daysBetween = (a, b) => Math.round((Date.parse(b.slice(0, 10)) - Date.parse(a.slice(0, 10))) / 86400000);
+
+function deadlineBanner() {
+  if (!state.dates.length) return '<div class="deadline muted">The organizer hasn\'t set this month\'s dates yet.</div>';
+  const dl = state.deadline;
+  const left = daysBetween(state.now, dl);
+  if (state.pastDeadline) return `<div class="deadline muted">Voting closed ${esc(fmtDate(dl, { weekday: 'short', hour: undefined, minute: undefined }))}.</div>`;
+  const when = fmtDate(dl, { weekday: 'long', hour: undefined, minute: undefined });
+  const soon = left <= 2;
+  return `<div class="deadline ${soon ? 'soon' : ''}">Vote by <b>${esc(when)}</b> · ${left <= 0 ? 'last day' : `${left} day${left === 1 ? '' : 's'} left`}</div>`;
+}
+
+function waitingNote() {
+  const hasRound = !!state.round;
+  const hasDates = state.dates.length > 0;
+  if (!hasRound && !hasDates) return '';
+  const waiting = state.meta.members.filter((m) => {
+    const k = slug(m);
+    const movieOk = !hasRound || state.votes.some((v) => v.key === k && v.choice != null);
+    const datesOk = !hasDates || state.dateVotes.some((v) => v.key === k);
+    return !(movieOk && datesOk);
+  });
+  if (state.pastDeadline) return '';
+  return `<p class="note">${waiting.length ? `Waiting on ${waiting.map(esc).join(', ')}` : 'Everyone has voted'}.
+    Voting closes when everyone has voted${state.deadline ? ', or at the deadline' : ''}.</p>`;
 }
 
 function wireMonth() {
@@ -225,7 +248,7 @@ function wireMonth() {
   }
   $('#openVote')?.addEventListener('click', async () => {
     try {
-      await api('/api/options', { name: me, movies: draft, dates: draftDates.filter(Boolean) });
+      await api('/api/options', { name: me, movies: draft });
       draft = null;
       await load();
     } catch (e) { err(e.message); }
@@ -233,7 +256,6 @@ function wireMonth() {
   $('#cancelEdit')?.addEventListener('click', () => { draft = null; renderMonth(); });
   $('#editOptions')?.addEventListener('click', () => { draft = state.round.options.map((o) => ({ ...o })); renderMonth(); });
   wireIdeas();
-  document.querySelectorAll('[data-date]').forEach((t) => t.addEventListener('change', () => { draftDates[+t.dataset.date] = t.value; }));
   document.querySelectorAll('[data-why]').forEach((t) => t.addEventListener('input', () => { draft[+t.dataset.why].why = t.value; }));
 
   const sendDates = async (dates) => {
@@ -244,7 +266,7 @@ function wireMonth() {
     } catch (e) { err(e.message); }
   };
   document.querySelectorAll('[data-dvote]').forEach((b) => b.addEventListener('click', () => {
-    const cur = state.votes.find((v) => v.key === myKey())?.dates || [];
+    const cur = state.dateVotes.find((v) => v.key === myKey())?.dates || [];
     const i = +b.dataset.dvote;
     sendDates(cur.includes(i) ? cur.filter((x) => x !== i) : [...cur, i]);
   }));

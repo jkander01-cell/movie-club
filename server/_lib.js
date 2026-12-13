@@ -7,8 +7,11 @@ const DB_TOKEN = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST
 
 export const K = {
   meta: 'mc:meta',     // string: JSON { theme, members: [names in turn order], turn: index }
-  round: 'mc:round',   // string: JSON { picker, options: [movie], dates: ['YYYY-MM-DDTHH:MM'], openedAt }
-  votes: 'mc:votes',   // hash: voter slug -> JSON { name, choice: option index | null, dates: [date indexes] | null, at }
+  round: 'mc:round',   // string: JSON { picker, options: [movie], openedAt }
+  votes: 'mc:votes',   // hash: voter slug -> JSON { name, choice: option index, at }
+  dates: 'mc:dates',   // string: JSON { dates: ['YYYY-MM-DDTHH:MM' in the club's time zone], setAt } — set by the organizer
+  dateVotes: 'mc:datevotes', // hash: voter slug -> JSON { name, dates: [indexes that work], at }
+  lock: 'mc:lock',     // short-lived lock so voting can't be closed twice at once
   picks: 'mc:picks',   // list: newest pick first, JSON
   watch: 'mc:watch',   // hash: member slug -> JSON { name, movies: [] }
   letterboxd: 'mc:letterboxd', // hash: member slug -> Letterboxd username
@@ -85,8 +88,8 @@ export function tally(round, voteEntries) {
 }
 
 // Date votes: each person marks every date that works. Most votes wins; ties go to the earliest date.
-export function tallyDates(round, voteEntries) {
-  const dates = Array.isArray(round.dates) ? round.dates : [];
+export function tallyDates(dates, voteEntries) {
+  dates = Array.isArray(dates) ? dates : [];
   const counts = dates.map(() => 0);
   for (const [, v] of voteEntries) for (const i of v.dates || []) if (counts[i] !== undefined) counts[i] += 1;
   if (!dates.length) return { counts, winner: -1 };
@@ -94,30 +97,75 @@ export function tallyDates(round, voteEntries) {
   return { counts, winner: counts.indexOf(top) };
 }
 
-// Has this person finished voting? (picked a movie, and answered the dates if there are any)
-export function doneVoting(round, v) {
-  if (!v || v.choice == null) return false;
-  return !(round.dates && round.dates.length) || Array.isArray(v.dates);
+export function parseDates(raw) {
+  try { const d = raw ? JSON.parse(raw) : null; return Array.isArray(d?.dates) ? d.dates : []; } catch { return []; }
+}
+
+// ---- time: dates are stored as wall-clock times in the club's time zone ----
+export const TZ = process.env.CLUB_TIMEZONE || 'America/New_York';
+
+// "now" as 'YYYY-MM-DDTHH:MM' in the club's time zone
+export function nowLocal() {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', {
+    timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  }).formatToParts(new Date()).map((x) => [x.type, x.value]));
+  return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}`;
+}
+
+// Voting closes at 11:59 PM, 7 days before the earliest proposed date.
+export const DEADLINE_DAYS = 7;
+export function deadlineFor(dates) {
+  if (!dates || !dates.length) return '';
+  const first = [...dates].sort()[0];
+  const d = new Date(first.slice(0, 10) + 'T00:00:00Z');
+  d.setUTCDate(d.getUTCDate() - DEADLINE_DAYS);
+  return d.toISOString().slice(0, 10) + 'T23:59';
+}
+export const pastDeadline = (dates) => { const dl = deadlineFor(dates); return !!dl && nowLocal() > dl; };
+
+// Has everyone in the club voted on the movie, and on the dates if there are any?
+export function everyoneVoted(meta, votes, dateVotes, dates) {
+  if (!meta.members.length) return false;
+  return meta.members.every((m) => {
+    const k = slug(m);
+    const v = votes.get(k);
+    if (!v || v.choice == null) return false;
+    return !dates.length || dateVotes.has(k);
+  });
 }
 
 // Close voting: record the winner, pass the turn to the next person, clear the round.
 export async function finalize() {
-  const [metaRaw, roundRaw, votesFlat] = await pipeline([['GET', K.meta], ['GET', K.round], ['HGETALL', K.votes]]);
+  // only one request gets to close voting
+  const got = await redis('SET', K.lock, '1', 'NX', 'EX', '20');
+  if (got !== 'OK') return null;
+  try {
+    return await doFinalize();
+  } finally {
+    await redis('DEL', K.lock);
+  }
+}
+
+async function doFinalize() {
+  const [metaRaw, roundRaw, votesFlat, datesRaw, dateVotesFlat] = await pipeline([
+    ['GET', K.meta], ['GET', K.round], ['HGETALL', K.votes], ['GET', K.dates], ['HGETALL', K.dateVotes],
+  ]);
   const meta = parseMeta(metaRaw);
   const round = parseRound(roundRaw);
   if (!round || !round.options.length) throw new Error('There are no options to vote on yet.');
   const votes = hashEntries(votesFlat);
+  const dates = parseDates(datesRaw);
   const { counts, winner, tie } = tally(round, votes);
-  const dt = tallyDates(round, votes);
+  const dt = tallyDates(dates, hashEntries(dateVotesFlat));
   const pick = {
     ...round.options[winner],
     by: round.picker,
     theme: meta.theme || '',
     votes: counts[winner],
     totalVotes: votes.filter(([, v]) => v.choice != null).length,
-    date: dt.winner >= 0 ? round.dates[dt.winner] : '',
+    date: dt.winner >= 0 ? dates[dt.winner] : '',
     dateVotes: dt.winner >= 0 ? dt.counts[dt.winner] : 0,
-    dates: (round.dates || []).map((d, i) => ({ date: d, votes: dt.counts[i] })),
+    dates: dates.map((d, i) => ({ date: d, votes: dt.counts[i] })),
     options: round.options.map((o, i) => ({ title: o.title, year: o.year, why: o.why || '', votes: counts[i] })),
     tie,
     at: Date.now(),
@@ -128,6 +176,8 @@ export async function finalize() {
     ['SET', K.meta, JSON.stringify(meta)],
     ['DEL', K.round],
     ['DEL', K.votes],
+    ['DEL', K.dates],
+    ['DEL', K.dateVotes],
   ]);
   return pick;
 }

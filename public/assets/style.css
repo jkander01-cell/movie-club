@@ -182,3 +182,37 @@ details.lb .who { font-weight: 600; }
 details.lb summary .note { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .lb-body { padding: 0 0 12px 18px; }
 .lb-body > a { display: inline-block; margin-top: 6px; }
+
+/* movie details: genre, summary, streaming */
+.info { margin-top: 6px; font-size: 14px; }
+.info .genres { color: var(--mute); font-size: 13px; }
+.info .overview { margin: 4px 0; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; cursor: pointer; }
+.info .overview.full { -webkit-line-clamp: unset; display: block; }
+.providers { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; font-size: 13px; }
+.providers .k { color: var(--mute); font-weight: 600; margin-right: 2px; }
+.providers img { width: 28px; height: 28px; border-radius: 7px; border: 1px solid var(--line); }
+.providers .none { color: var(--mute); }
+.why { margin-top: 6px; font-size: 14px; font-style: italic; border-left: 3px solid var(--mustard); padding-left: 8px; }
+.why b { font-style: normal; }
+.option { align-items: flex-start; }
+.option .poster { width: 64px; height: 96px; }
+.draft-why { margin-top: 6px; font-size: 14px; padding: 8px 10px; }
+.credits { margin-top: 8px; font-size: 12px; opacity: .8; }
+.credits a { color: inherit; }
+.option .grow { flex: 1; min-width: 0; }
+@media (max-width: 520px) { .option button { flex-basis: 100%; } }
+
+/* ideas for the picker */
+.ideas { margin: 16px 0 4px; padding: 12px; border: 2px dashed var(--blue); border-radius: 12px; background: #f4fbfd; }
+.ideas-head { display: flex; justify-content: space-between; align-items: center; }
+.ideas-head button { margin: 0; }
+#svcBox summary { cursor: pointer; margin-bottom: 6px; }
+.svc { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 10px; }
+.svc .chip { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; padding: 4px 10px 4px 4px; }
+.svc .chip img { width: 22px; height: 22px; border-radius: 5px; }
+.idea { display: flex; gap: 10px; align-items: center; padding: 8px 0; border-top: 1px dashed var(--line); }
+.idea:first-child { border-top: 0; }
+.idea .grow { flex: 1; min-width: 0; }
+.idea .poster { width: 42px; height: 63px; }
+.idea button { flex: none; }
+.idea .providers img { width: 22px; height: 22px; }

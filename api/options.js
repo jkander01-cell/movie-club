@@ -1,4 +1,4 @@
-// POST /api/options — { name, movies: [1 to 3 movies] }
+// POST /api/options — { name, movies: [1 to 3 movies, each with an optional `why`] }
 // Only the person whose turn it is can set the options. Changing them resets the votes.
 import {
   K, redis, pipeline, parseMeta, picker, body, send, fail, cleanName, cleanMovie, slug,
@@ -14,7 +14,9 @@ export default async function handler(req, res) {
     if (!turn) return send(res, 400, { error: "The organizer hasn't set up the turn order yet." });
     if (slug(name) !== slug(turn)) return send(res, 403, { error: `It's ${turn}'s turn to pick this month.` });
 
-    const movies = (Array.isArray(b.movies) ? b.movies : []).map(cleanMovie).filter(Boolean);
+    const movies = (Array.isArray(b.movies) ? b.movies : [])
+      .map((m) => { const c = cleanMovie(m); return c && { ...c, why: String(m.why || '').trim().slice(0, 280) }; })
+      .filter(Boolean);
     const unique = movies.filter((m, i) => movies.findIndex((x) => (m.id ? x.id === m.id : x.title === m.title)) === i);
     if (unique.length < 1 || unique.length > 3) return send(res, 400, { error: 'Pick between 1 and 3 movies.' });
 

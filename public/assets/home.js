@@ -39,6 +39,7 @@ function render() {
   renderWatch();
   renderPast();
   renderRecent();
+  hydrateInfo();
 }
 
 // ---------- who are you ----------
@@ -69,10 +70,12 @@ function renderLatest() {
   el.classList.toggle('hidden', !p);
   if (!p) return;
   el.innerHTML = `<h2>Latest pick</h2>
-    <div class="pick">${posterImg(p, 'poster big', 'w342')}
+    <div class="pick" style="align-items:flex-start">${posterImg(p, 'poster big', 'w342')}
       <div>
         <div class="title">${esc(p.title)}</div>
         <div class="note">${p.year ? esc(p.year) + ' · ' : ''}${esc(p.by)}'s pick${p.options?.length > 1 ? ` · won with ${p.votes} of ${p.totalVotes} votes${p.tie ? ' (tie broken at random)' : ''}` : ''}</div>
+        ${p.why ? `<div class="why">“${esc(p.why)}” <b>— ${esc(p.by)}</b></div>` : ''}
+        ${infoBlock(p)}
         ${p.theme ? `<div class="tag">Theme: ${esc(p.theme)}</div>` : ''}
         <div><button class="ghost" id="copyPick">Copy for the group chat</button>
         ${p.id ? `<a class="btn ghost" href="https://www.themoviedb.org/movie/${p.id}" target="_blank" rel="noopener">Details</a>` : ''}</div>
@@ -116,15 +119,18 @@ function renderMonth() {
   if (next.length) h += `<p class="note" style="margin-bottom:0">Up next: ${next.map(esc).join(' → ')}</p>`;
   el.innerHTML = h;
   wireMonth();
+  hydrateInfo();
 }
 
 function pickerForm() {
-  if (!draft) draft = state.round ? [...state.round.options] : [];
+  if (!draft) draft = state.round ? state.round.options.map((o) => ({ ...o })) : [];
   return `<p>Choose 1 to 3 movies for everyone to vote on.${state.round ? ' <b>Changing your options resets the votes.</b>' : ''}</p>
-    <div id="draft">${draft.map((m, i) => `<div class="row">${posterImg(m)}<div class="grow"><div class="t">${esc(label(m))}</div>${seenTag(m)}</div>
+    <div id="draft">${draft.map((m, i) => `<div class="row" style="align-items:flex-start">${posterImg(m)}<div class="grow"><div class="t">${esc(label(m))}</div>${seenTag(m)}${infoBlock(m)}
+        <textarea class="draft-why" data-why="${i}" rows="2" maxlength="280" placeholder="Why this one? (optional)">${esc(m.why || '')}</textarea></div>
       <button class="small ghost" data-rm="${i}">Remove</button></div>`).join('') || '<div class="note">No movies yet.</div>'}</div>
     ${draft.length < 3 ? `<label for="oq">Add a movie (${draft.length}/3)</label>
       <div class="search"><input id="oq" placeholder="Search a title…" autocomplete="off"><div id="oqResults" class="results"></div></div>` : ''}
+    ${ideasPanel()}
     <button id="openVote" ${draft.length ? '' : 'disabled'}>${draft.length === 1 ? "That's the one" : 'Open voting'}</button>
     ${state.round ? '<button class="ghost" id="cancelEdit">Cancel</button>' : ''}
     <div id="monthErr" class="err"></div>`;
@@ -146,6 +152,8 @@ function votingView(round) {
         <div class="bar"><i style="width:${Math.round((counts[i] / total) * 100)}%"></i></div>
         <small class="note">${counts[i]} vote${counts[i] === 1 ? '' : 's'}${m.id ? ` · <a href="https://www.themoviedb.org/movie/${m.id}" target="_blank" rel="noopener">details</a>` : ''}</small>
         ${seenTag(m)}
+        ${m.why ? `<div class="why">“${esc(m.why)}” <b>— ${esc(round.picker)}</b></div>` : ''}
+        ${infoBlock(m)}
       </div>
       <button data-vote="${i}" ${!me ? 'disabled' : ''}>${mine && mine.choice === i ? '✓ Your vote' : 'Vote'}</button>
     </div>`).join('');
@@ -177,7 +185,9 @@ function wireMonth() {
     } catch (e) { err(e.message); }
   });
   $('#cancelEdit')?.addEventListener('click', () => { draft = null; renderMonth(); });
-  $('#editOptions')?.addEventListener('click', () => { draft = [...state.round.options]; renderMonth(); });
+  $('#editOptions')?.addEventListener('click', () => { draft = state.round.options.map((o) => ({ ...o })); renderMonth(); });
+  wireIdeas();
+  document.querySelectorAll('[data-why]').forEach((t) => t.addEventListener('input', () => { draft[+t.dataset.why].why = t.value; }));
 
   document.querySelectorAll('[data-vote]').forEach((b) => b.addEventListener('click', async () => {
     try {
@@ -214,7 +224,7 @@ function renderWatch() {
     const m = movies[+b.dataset.i];
     $('#watchErr').textContent = '';
     if (b.dataset.a === 'offer') {
-      if (!draft) draft = state.round ? [...state.round.options] : [];
+      if (!draft) draft = state.round ? state.round.options.map((o) => ({ ...o })) : [];
       if (draft.length >= 3) { $('#watchErr').textContent = 'You already have 3 options.'; return; }
       if (!draft.some((x) => sameMovie(x, m))) draft.push(m);
       renderMonth();
@@ -246,6 +256,143 @@ function renderPast() {
     <div class="grow"><div class="t">${esc(label(p))}</div>
     <small>${esc(p.by)}'s pick${p.options?.length > 1 ? ` · beat ${p.options.filter((o) => o.title !== p.title).map((o) => esc(o.title)).join(', ')}` : ''}${p.theme ? ' · ' + esc(p.theme) : ''}</small></div>
     <small>${new Date(p.at).toLocaleDateString(undefined, { month: 'short', year: 'numeric' })}</small></div>`).join('');
+}
+
+// ---------- ideas for the picker ----------
+const ideas = { list: null, loading: false, error: '', round: 0, services: null, note: '' };
+let myServices = [];
+try { myServices = JSON.parse(store.get('mdm_services') || '[]'); } catch { myServices = []; }
+
+// Movies the picker likes: their watchlist plus well-rated or liked Letterboxd films.
+function tasteSeeds() {
+  const seeds = [];
+  const add = (id, title) => { if (id && !seeds.some((x) => x.id === id)) seeds.push({ id, title }); };
+  (state.watchlists.find((w) => w.key === myKey())?.movies || []).forEach((m) => add(m.id, m.title));
+  const u = lbUser(myKey());
+  (diaries[u]?.entries || []).filter((e) => e.liked || (e.rating ?? 0) >= 3.5).forEach((e) => add(e.tmdbId, e.title));
+  return seeds;
+}
+
+function ideaExcludes() {
+  const ids = new Set();
+  (diaries[lbUser(myKey())]?.entries || []).forEach((e) => e.tmdbId && ids.add(e.tmdbId));
+  state.picks.forEach((p) => p.id && ids.add(p.id));
+  (draft || []).forEach((m) => m.id && ids.add(m.id));
+  return [...ids];
+}
+
+function ideasPanel() {
+  const seeds = tasteSeeds();
+  const chosen = ideas.services ? ideas.services.filter((x) => myServices.includes(x.id)) : [];
+  const logo = (p) => (p.logo ? `<img src="https://image.tmdb.org/t/p/w92${esc(p.logo)}" alt="" title="${esc(p.name)}">` : '');
+  let list = '';
+  if (ideas.loading) list = '<div class="note">Finding ideas…</div>';
+  else if (ideas.error) list = `<div class="err">${esc(ideas.error)}</div>`;
+  else if (ideas.list) {
+    list = ideas.list.length
+      ? ideas.list.map((m, i) => `<div class="idea">${posterImg(m)}
+          <div class="grow"><div class="t">${esc(label(m))}</div>
+            <small class="note">${m.because.length ? `Like ${m.because.map(esc).join(' and ')}` : 'Well reviewed'}${m.rating ? ` · ★ ${m.rating.toFixed(1)}` : ''}</small>
+            <div class="providers">${m.streaming.map(logo).join('')}<span class="note">${esc(m.streaming.map((p) => p.name).slice(0, 2).join(', '))}</span></div>
+          </div>
+          <button class="small" data-idea="${i}" ${draft.length >= 3 || draft.some((d) => d.id === m.id) ? 'disabled' : ''}>${draft.some((d) => d.id === m.id) ? 'Added' : 'Add'}</button></div>`).join('')
+      : `<div class="note">No matches streaming${chosen.length ? ' on your services' : ''} this time. Try "More ideas"${chosen.length ? ' or add more services' : ''}.</div>`;
+  }
+  return `<div class="ideas">
+    <div class="ideas-head"><b>Need ideas?</b>
+      <button class="small" id="getIdeas" ${ideas.loading ? 'disabled' : ''}>${ideas.list ? 'More ideas' : 'Show ideas'}</button></div>
+    <p class="note" style="margin:4px 0 8px">${seeds.length
+      ? `Based on ${seeds.length} movie${seeds.length === 1 ? '' : 's'} from your watchlist${lbUser(myKey()) ? ' and Letterboxd' : ''}, and only what's streaming.`
+      : 'Add movies to your watchlist or link Letterboxd for ideas that match your taste. For now these are well-reviewed movies that are streaming.'}</p>
+    <details id="svcBox" ${ideas.svcOpen ? 'open' : ''}><summary class="note">My streaming services: ${chosen.length ? esc(chosen.map((x) => x.name).join(', ')) : 'any'}</summary>
+      <div class="svc">${ideas.services ? ideas.services.map((x) => `<button class="chip ${myServices.includes(x.id) ? 'on' : ''}" data-svc="${x.id}">${logo(x)}${esc(x.name)}</button>`).join('') : '<span class="note">Loading…</span>'}</div>
+    </details>
+    <div id="ideaList">${list}</div>
+  </div>`;
+}
+
+async function loadServices() {
+  if (ideas.services) return;
+  try { ideas.services = (await api('/api/ideas')).services; } catch { ideas.services = []; }
+}
+
+async function fetchIdeas() {
+  ideas.loading = true; ideas.error = ''; renderMonth();
+  try {
+    const r = await api('/api/ideas', { seeds: tasteSeeds(), exclude: ideaExcludes(), services: myServices, round: ideas.round });
+    ideas.list = r.ideas;
+    ideas.round += 1;
+  } catch (e) { ideas.error = e.message; }
+  ideas.loading = false;
+  renderMonth();
+}
+
+function wireIdeas() {
+  $('#getIdeas')?.addEventListener('click', () => { loadServices(); fetchIdeas(); });
+  $('#svcBox')?.addEventListener('toggle', async (e) => {
+    ideas.svcOpen = e.target.open;
+    if (e.target.open && !ideas.services) { await loadServices(); renderMonth(); }
+  });
+  document.querySelectorAll('[data-svc]').forEach((b) => b.addEventListener('click', () => {
+    const id = +b.dataset.svc;
+    myServices = myServices.includes(id) ? myServices.filter((x) => x !== id) : [...myServices, id];
+    store.set('mdm_services', JSON.stringify(myServices));
+    ideas.round = 0;
+    renderMonth();
+  }));
+  document.querySelectorAll('[data-idea]').forEach((b) => b.addEventListener('click', () => {
+    const m = ideas.list[+b.dataset.idea];
+    if (draft.length < 3 && !draft.some((d) => d.id === m.id)) draft.push({ id: m.id, title: m.title, year: m.year, poster: m.poster });
+    renderMonth();
+  }));
+}
+
+// ---------- genre, summary, streaming (TMDB + JustWatch) ----------
+const infos = {};   // tmdb id -> details | { error } | 'loading'
+
+function infoBlock(m) {
+  return m && m.id ? `<div class="info" data-info="${m.id}">${infoHtml(infos[m.id])}</div>` : '';
+}
+
+function provRow(label, list, link) {
+  if (!list?.length) return '';
+  return `<div class="providers"><span class="k">${label}</span>${list.map((p) => (p.logo
+    ? `<a href="${esc(link)}" target="_blank" rel="noopener" title="${esc(p.name)}"><img src="https://image.tmdb.org/t/p/w92${esc(p.logo)}" alt="${esc(p.name)}"></a>`
+    : `<span>${esc(p.name)}</span>`)).join('')}</div>`;
+}
+
+function infoHtml(d) {
+  if (!d || d === 'loading') return '<div class="note">Loading details…</div>';
+  if (d.error) return '';
+  const rt = d.runtime ? `${Math.floor(d.runtime / 60)}h ${d.runtime % 60}m` : '';
+  const meta = [d.genres.slice(0, 3).join(', '), rt].filter(Boolean).join(' · ');
+  const w = d.watch;
+  const anywhere = w.stream.length || w.free.length || w.rent.length || w.buy.length;
+  return `${meta ? `<div class="genres">${esc(meta)}</div>` : ''}
+    ${d.overview ? `<div class="overview" title="Tap to expand">${esc(d.overview)}</div>` : ''}
+    ${provRow('Stream', w.stream, w.link)}${provRow('Free', w.free, w.link)}
+    ${!w.stream.length && !w.free.length ? provRow('Rent', w.rent.length ? w.rent : w.buy, w.link) : ''}
+    ${anywhere ? '' : `<div class="providers"><span class="none">Not streaming in the ${esc(d.region)} right now</span></div>`}`;
+}
+
+function paintInfo(id) {
+  document.querySelectorAll(`[data-info="${id}"]`).forEach((el) => {
+    el.innerHTML = infoHtml(infos[id]);
+    el.querySelector('.overview')?.addEventListener('click', (e) => e.target.classList.toggle('full'));
+  });
+}
+
+function hydrateInfo() {
+  document.querySelectorAll('[data-info]').forEach((el) => {
+    const id = el.dataset.info;
+    if (infos[id] && infos[id] !== 'loading') { paintInfo(id); return; }
+    if (infos[id] === 'loading') return;
+    infos[id] = 'loading';
+    api('/api/movie?id=' + id)
+      .then((d) => { infos[id] = d; })
+      .catch((e) => { infos[id] = { error: e.message }; })
+      .finally(() => paintInfo(id));
+  });
 }
 
 // ---------- Letterboxd ----------

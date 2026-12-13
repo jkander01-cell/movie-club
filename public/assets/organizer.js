@@ -55,7 +55,7 @@ async function load(fillSettings) {
     s = `<p><b>${esc(round.picker)}</b>'s options:</p>` + round.options.map((m, i) => {
       const who = votes.filter((v) => v.choice === i).map((v) => v.name);
       return `<div class="row">${posterImg(m)}<div class="grow"><div class="t">${esc(label(m))}</div>
-        <small>${who.length} vote${who.length === 1 ? '' : 's'}${who.length ? ': ' + who.map(esc).join(', ') : ''}</small></div></div>`;
+        <small>${who.length} vote${who.length === 1 ? '' : 's'}${who.length ? ': ' + who.map(esc).join(', ') : ''}</small>${m.why ? `<small>“${esc(m.why)}”</small>` : ''}</div></div>`;
     }).join('') + `<p class="note">${waiting.length ? 'Still waiting on ' + waiting.map(esc).join(', ') : 'Everyone has voted.'}</p>`;
   }
   $('#status').innerHTML = s;

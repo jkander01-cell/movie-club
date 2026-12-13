@@ -98,7 +98,7 @@ export async function finalize() {
     theme: meta.theme || '',
     votes: counts[winner],
     totalVotes: votes.length,
-    options: round.options.map((o, i) => ({ title: o.title, year: o.year, votes: counts[i] })),
+    options: round.options.map((o, i) => ({ title: o.title, year: o.year, why: o.why || '', votes: counts[i] })),
     tie,
     at: Date.now(),
   };
@@ -156,4 +156,19 @@ export function passcodeOk(given) {
 
 export function randomIndex(n) {
   return crypto.randomInt(n);
+}
+
+export const REGION = (process.env.WATCH_REGION || 'US').toUpperCase();
+
+// GET from TMDB with either a v3 API key or a v4 read token in TMDB_API_KEY
+export async function tmdb(path) {
+  const key = process.env.TMDB_API_KEY;
+  if (!key) throw Object.assign(new Error('TMDB_API_KEY is not set in Vercel.'), { status: 500 });
+  const url = new URL('https://api.themoviedb.org/3' + path);
+  const headers = { Accept: 'application/json' };
+  if (key.startsWith('eyJ')) headers.Authorization = `Bearer ${key}`;
+  else url.searchParams.set('api_key', key);
+  const r = await fetch(url, { headers });
+  if (!r.ok) throw Object.assign(new Error(`TMDB said ${r.status}`), { status: r.status });
+  return r.json();
 }

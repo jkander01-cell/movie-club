@@ -7,6 +7,8 @@ Lives at **majordudemedia.com**.
 - Everyone votes. When the whole club has voted, voting closes and the winner becomes the movie. Ties are broken at random.
 - Then the turn passes to the next person on the list.
 - The organizer sets the members, the turn order and an optional theme for the month.
+- Each option shows its genres, runtime, a short summary, and where it's streaming in the US (streaming data from JustWatch via TMDB). The picker can add a note on why they chose each one.
+- Whoever's picking can hit "Need ideas?" for suggestions based on their watchlist and well-rated Letterboxd films, limited to what's streaming on the services they check off.
 - Everyone keeps a watchlist. The picker can turn watchlist movies into options with one tap.
 - Anyone can add their Letterboxd username. The site links their profile, shows what the club watched recently (from each person's public Letterboxd diary feed), and flags "Seen by…" on this month's options.
 - Organizer page at `/organizer` (passcode only). The homepage links to it with the small ✦ in the footer.
@@ -22,6 +24,8 @@ api/                 serverless functions (run on Vercel)
   search.js          GET  /api/search?q=  TMDB movie search
   options.js         POST /api/options    the picker sets this month's 1 to 3 options
   vote.js            POST /api/vote       cast or change a vote
+  movie.js           GET  /api/movie?id=   genres, summary, runtime, where to stream
+  ideas.js           GET/POST /api/ideas   streaming services list / movie ideas for the picker
   letterboxd.js      GET/POST /api/letterboxd  save a username / read someone's recent diary
   watchlist.js       POST /api/watchlist  add or remove a watchlist movie
   admin.js           POST /api/admin      organizer actions (needs passcode)
@@ -42,6 +46,7 @@ vercel.json
 4. **Environment variables.** Vercel → Settings → Environment Variables, add:
    - `TMDB_API_KEY`: from themoviedb.org → Settings → API (the API Key or the Read Access Token both work). Reuse the one from the old site if you still have it.
    - `ADMIN_PASSCODE`: whatever you want the organizer passcode to be.
+   - `WATCH_REGION` (optional): two-letter country code for streaming info. Defaults to `US`.
 5. **Redeploy.** Deployments → ⋯ on the latest → Redeploy, so the new variables take effect.
 6. **Domain.** majordudemedia.com should already point at this Vercel project. If not: Settings → Domains → add `majordudemedia.com`, then copy the DNS records Vercel shows into GoDaddy → DNS.
 

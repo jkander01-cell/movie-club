@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Organizer — Major Dude Media</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎟️</text></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Jost:wght@400;500;600;700&family=Playfair+Display:wght@700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/assets/style.css">
+</head>
+<body>
+<div class="stripe"></div>
+<header class="hero" style="padding:26px 16px 22px">
+  <div class="eyebrow">Conductor's car</div>
+  <h1 style="font-size:40px">Organizer</h1>
+</header>
+
+<main>
+  <section id="lock" class="card">
+    <h2>Passcode</h2>
+    <form id="lockForm">
+      <input id="pass" type="password" autocomplete="current-password" placeholder="Organizer passcode">
+      <button>Unlock</button>
+      <div id="lockErr" class="err"></div>
+    </form>
+  </section>
+
+  <div id="panel" class="hidden">
+    <section class="card">
+      <h2>Monthly theme & club size</h2>
+      <label for="theme">Theme</label>
+      <input id="theme" maxlength="120" placeholder="e.g. Trains, trips and family feuds">
+      <label for="size">Members</label>
+      <input id="size" type="number" min="2" max="50" style="width:100px">
+      <button id="saveSettings">Save</button>
+      <span id="saved" class="note"></span>
+    </section>
+
+    <section class="card">
+      <h2>The draw</h2>
+      <div class="note" id="drawInfo"></div>
+      <div id="reveal" class="pick" style="min-height:60px;margin-top:10px"></div>
+      <button id="draw">🎲 Draw a movie</button>
+      <div id="announce" class="hidden">
+        <button class="ghost" id="copy">Copy announcement</button>
+        <a class="btn ghost" id="sms" href="#">Text it</a>
+        <a class="btn ghost" id="mail" href="#">Email it</a>
+      </div>
+      <div id="drawErr" class="err"></div>
+    </section>
+
+    <section class="card">
+      <h2>The pool</h2>
+      <div id="pool"></div>
+      <button class="danger" id="clear">Start a new round (empty the hat)</button>
+      <p class="note">Emptying the hat removes every suggestion, picked or not. Past picks stay.</p>
+    </section>
+
+    <section class="card">
+      <h2>Past picks</h2>
+      <div id="picks"></div>
+    </section>
+
+    <p class="note"><a href="/">← Back to the site</a> · <a href="#" id="logout">Lock</a></p>
+  </div>
+</main>
+<div class="stripe"></div>
+
+<script type="module" src="/assets/organizer.js"></script>
+</body>
+</html>

@@ -9,6 +9,7 @@
 //   resetRound              wipe this month's options and votes
 //   eraseAll                wipe picks, votes, ratings, watchlists, Letterboxd links, BAM plans (keeps members)
 //   deletePick { at }       remove a movie from the history
+//   setPickDate { at, date } change when a past pick was (or will be) watched; date '' clears it
 import {
   K, redis, pipeline, parseMeta, parseDates, finalize, body, send, fail, passcodeOk, cleanName, slug, nowLocal,
 } from './_lib.js';
@@ -92,6 +93,18 @@ export default async function handler(req, res) {
       case 'resetRound':
         await pipeline([['DEL', K.round], ['DEL', K.votes]]);
         return send(res, 200, { ok: true });
+
+      case 'setPickDate': {
+        const date = String(b.date || '').trim().slice(0, 16);
+        if (date && !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(date)) return send(res, 400, { error: 'Bad date.' });
+        const list = await redis('LRANGE', K.picks, '0', '-1');
+        const i = (list || []).findIndex((p) => { try { return JSON.parse(p).at === Number(b.at); } catch { return false; } });
+        if (i < 0) return send(res, 404, { error: 'That pick is not in the history.' });
+        const pick = JSON.parse(list[i]);
+        pick.date = date;
+        await redis('LSET', K.picks, String(i), JSON.stringify(pick));
+        return send(res, 200, { ok: true, pick });
+      }
 
       case 'deletePick': {
         const list = await redis('LRANGE', K.picks, '0', '-1');

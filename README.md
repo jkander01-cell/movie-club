@@ -72,7 +72,8 @@ All the API routes run through one function on purpose: Vercel's free Hobby plan
 3. Whoever's turn it is adds 1 to 3 movies and opens voting.
 4. Everyone votes on the movie and the dates by the deadline. When the last person votes (or the deadline passes), the winner shows up as "Now showing" and the turn moves on. Hit "Copy for the group chat" to send it.
 5. If someone's slow, the organizer page can close voting early, skip a turn, or jump to anyone's turn.
-6. After testing, use **Erase everything** on the organizer page. It wipes picks, votes, watchlists and Letterboxd links but keeps the member list.
+6. Watched on a different day than planned? Under **Past picks** on the organizer page, change the watch date or tap **We already watched it**. The "How was it?" card shows up for everyone once the watch date has passed.
+7. After testing, use **Erase everything** on the organizer page. It wipes picks, votes, watchlists and Letterboxd links but keeps the member list.
 
 Names work like a simple sign-in: anyone can choose any name. That's fine for a group of friends; it isn't meant to be secure.
 

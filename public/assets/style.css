@@ -282,3 +282,10 @@ h3.sub { font-size: 12px; letter-spacing: 2px; text-transform: uppercase; color:
 .rev-head { display: flex; gap: 12px; align-items: flex-start; margin-bottom: 8px; }
 .rev-head .grow { flex: 1; min-width: 0; }
 .rev-head .btn { margin-top: 8px; }
+
+.pick-edit { border-top: 1px dashed var(--line); padding: 8px 0 10px; }
+.pick-edit:first-child { border-top: 0; }
+.pick-edit .row { border-top: 0; padding-bottom: 4px; }
+.pick-edit .row small { display: block; }
+.pick-edit .inline input { font-size: 14px; padding: 7px 10px; }
+.pick-edit > button { margin-top: 6px; }

@@ -68,14 +68,42 @@ async function load(fillSettings) {
   $('#finalize').disabled = !round;
 
   $('#picks').innerHTML = state.picks.length
-    ? state.picks.map((p) => `<div class="row">${posterImg(p)}
-        <div class="grow"><div class="t">${esc(label(p))}</div><small>${esc(p.by)}'s pick · ${new Date(p.at).toLocaleDateString()}${p.options?.length > 1 ? ` · ${p.votes}/${p.totalVotes} votes` : ''}</small></div>
-        <button class="small ghost" data-at="${p.at}">Delete</button></div>`).join('')
+    ? state.picks.map((p) => `<div class="pick-edit">
+        <div class="row">${posterImg(p)}
+          <div class="grow"><div class="t">${esc(label(p))}</div><small>${esc(p.by)}'s pick${p.options?.length > 1 ? ` · ${p.votes}/${p.totalVotes} votes` : ''}</small>
+          <small>${p.date ? `Watch date: <b>${esc(new Date(p.date).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))}</b>${p.date > state.now ? ' (upcoming)' : ''}` : 'No watch date'}</small></div>
+          <button class="small ghost" data-del="${p.at}">Delete</button></div>
+        <div class="inline">
+          <input type="datetime-local" step="900" value="${esc(p.date || '')}" data-datefor="${p.at}">
+          <button class="small ghost" data-savedate="${p.at}">Save date</button>
+        </div>
+        ${!p.date || p.date > state.now ? `<button class="small" data-watched="${p.at}">We already watched it</button>` : ''}
+        <span class="note" data-msg="${p.at}"></span>
+      </div>`).join('')
     : '<div class="note">No picks yet.</div>';
-  $('#picks').querySelectorAll('button').forEach((b) => b.addEventListener('click', async () => {
-    if (!confirm('Delete this pick from the history?')) return;
-    await admin('deletePick', { at: b.dataset.at });
+  const msg = (at, t) => { const m = document.querySelector(`[data-msg="${at}"]`); if (m) m.textContent = t; };
+  const setDate = async (at, date) => {
+    try { await admin('setPickDate', { at, date }); await load(); msg(at, 'Saved.'); }
+    catch (e) { msg(at, e.message); }
+  };
+  $('#picks').querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', async () => {
+    if (!confirm('Delete this pick from the history? Its ratings stay hidden with it.')) return;
+    await admin('deletePick', { at: b.dataset.del });
     load();
+  }));
+  $('#picks').querySelectorAll('[data-savedate]').forEach((b) => b.addEventListener('click', () => {
+    const at = b.dataset.savedate;
+    setDate(at, document.querySelector(`[data-datefor="${at}"]`).value);
+  }));
+  $('#picks').querySelectorAll('[data-watched]').forEach((b) => b.addEventListener('click', () => {
+    const at = b.dataset.watched;
+    const p = state.picks.find((x) => String(x.at) === at);
+    // keep the time of day if there was one, else 7:30 PM; use today, or now if it's already later than that
+    const time = p?.date ? p.date.slice(11, 16) : '19:30';
+    let date = state.now.slice(0, 10) + 'T' + time;
+    if (date > state.now) date = state.now;
+    if (!confirm(`Mark ${p?.title || 'this movie'} as watched today? Everyone will get the "How was it?" card.`)) return;
+    setDate(at, date);
   }));
 }
 

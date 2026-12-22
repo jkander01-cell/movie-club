@@ -7,7 +7,7 @@
 //   finalize                close voting now and record the winner
 //   setDates { dates }      set up to 3 watch dates for this month (resets date votes)
 //   resetRound              wipe this month's options and votes
-//   eraseAll                wipe picks, votes, watchlists, Letterboxd links (keeps members)
+//   eraseAll                wipe picks, votes, ratings, watchlists, Letterboxd links, BAM plans (keeps members)
 //   deletePick { at }       remove a movie from the history
 import {
   K, redis, pipeline, parseMeta, parseDates, finalize, body, send, fail, passcodeOk, cleanName, slug, nowLocal,
@@ -85,7 +85,7 @@ export default async function handler(req, res) {
         await pipeline([
           ['SET', K.meta, JSON.stringify(meta)],
           ['DEL', K.round], ['DEL', K.votes], ['DEL', K.picks], ['DEL', K.watch], ['DEL', K.letterboxd],
-          ['DEL', K.dates], ['DEL', K.dateVotes],
+          ['DEL', K.dates], ['DEL', K.dateVotes], ['DEL', K.reviews], ['DEL', K.outings],
         ]);
         return send(res, 200, { ok: true });
 

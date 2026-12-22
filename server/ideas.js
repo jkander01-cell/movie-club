@@ -7,7 +7,7 @@
 // then keep only movies streaming on the picker's services (or anywhere, if they chose none).
 // With no seeds, it falls back to well-reviewed movies that are streaming.
 // Streaming data is from JustWatch via TMDB.
-import { tmdb, REGION, body, send, fail, atBam } from './_lib.js';
+import { tmdb, REGION, body, send, fail, atBam, clubTaste, tasteScore } from './_lib.js';
 
 const STREAMING = ['flatrate', 'free', 'ads'];
 const SEEDS_PER_ROUND = 6;
@@ -56,11 +56,15 @@ export default async function handler(req, res) {
     if (req.method !== 'POST') return send(res, 405, { error: 'Use GET or POST' });
 
     const b = body(req);
+    const taste = await clubTaste().catch(() => ({ weights: {}, liked: [], disliked: [] }));
     const seeds = (Array.isArray(b.seeds) ? b.seeds : [])
       .filter((s) => Number.isInteger(Number(s?.id)) && Number(s.id) > 0)
       .slice(0, 60)
       .map((s) => ({ id: Number(s.id), title: String(s.title || '').slice(0, 120) }));
+    // the club's best-rated picks count as taste too
+    for (const l of taste.liked.slice(0, 6)) if (!seeds.some((s) => s.id === l.id)) seeds.push({ id: l.id, title: `${l.title} (club rated ${l.avg.toFixed(1)}★)` });
     const exclude = new Set((Array.isArray(b.exclude) ? b.exclude : []).map(Number));
+    taste.liked.concat(taste.disliked).forEach((p) => exclude.add(p.id));
     seeds.forEach((s) => exclude.add(s.id));
     const services = (Array.isArray(b.services) ? b.services : []).map(Number).filter((n) => n > 0).slice(0, 30);
     const round = Math.max(0, Number(b.round) || 0);
@@ -97,7 +101,8 @@ export default async function handler(req, res) {
       (d.results || []).forEach((m) => add(m, 0.5, ''));
     }
 
-    // 3. rank, then keep only what's streaming on their services
+    // 3. nudge by what the club rated well or badly, then keep only what's streaming on their services
+    for (const c of candidates.values()) c.score += 0.15 * tasteScore(c.genres, taste.weights);
     const ranked = [...candidates.values()]
       .sort((a, b) => b.score - a.score || b.movie.rating - a.movie.rating)
       .slice(0, 30);

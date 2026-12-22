@@ -14,6 +14,8 @@ const READ = [
   ['HGETALL', K.letterboxd],
   ['GET', K.dates],
   ['HGETALL', K.dateVotes],
+  ['HGETALL', K.reviews],
+  ['HGETALL', K.outings],
 ];
 
 export default async function handler(req, res) {
@@ -25,7 +27,8 @@ export default async function handler(req, res) {
       if (await finalize()) closedByDeadline = true;
       data = await pipeline(READ);
     }
-    const [metaRaw, roundRaw, votesFlat, picks, watch, lbFlat, datesRaw, dateVotesFlat] = data;
+    const [metaRaw, roundRaw, votesFlat, picks, watch, lbFlat, datesRaw, dateVotesFlat, reviewsFlat, outingsFlat] = data;
+    const now = nowLocal();
 
     const meta = parseMeta(metaRaw);
     const dates = parseDates(datesRaw);
@@ -40,13 +43,16 @@ export default async function handler(req, res) {
       dateVotes: hashEntries(dateVotesFlat).map(([key, v]) => ({ key, name: v.name, dates: v.dates || [] })),
       deadline: deadlineFor(dates),
       pastDeadline: pastDeadline(dates),
-      now: nowLocal(),
+      now,
       closedByDeadline,
       picks: (picks || []).map((p) => { try { return JSON.parse(p); } catch { return null; } }).filter(Boolean),
       watchlists: hashEntries(watch)
         .map(([key, w]) => ({ key, name: w.name, movies: w.movies || [] }))
         .sort((a, b) => a.name.localeCompare(b.name)),
       letterboxd,
+      reviews: hashEntries(reviewsFlat).map(([k, v]) => ({ pick: Number(k.split('|')[0]), key: k.split('|')[1], ...v })),
+      outings: hashEntries(outingsFlat).map(([id, o]) => ({ id, ...o })).filter((o) => o.start >= now)
+        .sort((a, b) => a.start.localeCompare(b.start)),
     });
   } catch (e) { fail(res, e); }
 }

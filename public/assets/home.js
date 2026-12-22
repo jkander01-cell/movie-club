@@ -1,6 +1,6 @@
 import { $, esc, api, store, posterImg, label, movieSearch, announcement } from './common.js';
 
-let state = { meta: { theme: '', members: [], turn: 0 }, picker: '', round: null, votes: [], dates: [], dateVotes: [], deadline: '', pastDeadline: false, now: '', picks: [], watchlists: [], letterboxd: {} };
+let state = { meta: { theme: '', members: [], turn: 0 }, picker: '', round: null, votes: [], dates: [], dateVotes: [], deadline: '', pastDeadline: false, now: '', picks: [], watchlists: [], letterboxd: {}, reviews: [], outings: [] };
 const diaries = {};   // letterboxd username -> { entries, error, at }
 let draft = null;   // options the picker is lining up, before opening the vote
 let viewing = '';   // whose watchlist is shown (slug)
@@ -39,6 +39,9 @@ function render() {
   renderWatch();
   renderPast();
   renderRecent();
+  renderReview();
+  renderStats();
+  renderPlans();
   hydrateInfo();
 }
 
@@ -334,10 +337,22 @@ movieSearch($('#wq'), $('#wqResults'), async (m) => {
 function renderPast() {
   const past = state.picks.slice(1);
   $('#pastCard').classList.toggle('hidden', !past.length);
-  $('#past').innerHTML = past.map((p) => `<div class="row">${posterImg(p)}
-    <div class="grow"><div class="t">${esc(label(p))}</div>
-    <small>${esc(p.by)}'s pick${p.options?.length > 1 ? ` · beat ${p.options.filter((o) => o.title !== p.title).map((o) => esc(o.title)).join(', ')}` : ''}${p.theme ? ' · ' + esc(p.theme) : ''}</small></div>
-    <small>${new Date(p.at).toLocaleDateString(undefined, { month: 'short', year: 'numeric' })}</small></div>`).join('');
+  $('#past').innerHTML = past.map((p) => {
+    const v = verdict(p);
+    const mine = myReview(p);
+    return `<div class="row">${posterImg(p)}
+      <div class="grow"><div class="t">${esc(label(p))}</div>
+      <small>${esc(p.by)}'s pick${p.options?.length > 1 ? ` · beat ${p.options.filter((o) => o.title !== p.title).map((o) => esc(o.title)).join(', ')}` : ''}${p.theme ? ' · ' + esc(p.theme) : ''}</small>
+      ${v.n ? `<small><span class="stars">${starText(v.avg)}</span> ${v.avg.toFixed(1)} from ${v.n}</small>` : ''}</div>
+      <div class="past-side"><small>${new Date(p.date || p.at).toLocaleDateString(undefined, { month: 'short', year: 'numeric' })}</small>
+      <button class="small ghost" data-rate="${p.at}">${mine ? 'Verdict' : 'Rate it'}</button></div></div>`;
+  }).join('');
+  $('#past').querySelectorAll('[data-rate]').forEach((b) => b.addEventListener('click', () => {
+    reviewTarget = Number(b.dataset.rate);
+    reviewDraft = null;
+    renderReview();
+    $('#reviewCard').scrollIntoView({ behavior: 'smooth' });
+  }));
 }
 
 // ---------- ideas for the picker ----------
@@ -593,7 +608,288 @@ function renderRecent() {
     }).join('');
 }
 
+// ---------- after the movie: ratings, questions, verdicts ----------
+const Q = {
+  pace: { label: 'Pace', opts: ['slow burn', 'just right', 'high energy', 'dragged'] },
+  ending: { label: 'The ending', opts: ['nailed it', 'cheesy', 'left me thinking', 'lost me'] },
+  feel: { label: 'It felt…', opts: ['fun', 'intense', 'heavy', 'weird', 'moving'], multi: true },
+  rewatch: { label: 'Would you rewatch it?', opts: ['yes', 'maybe', 'no'] },
+};
+let reviewTarget = null;   // pick id being rated (null = the newest one waiting for you)
+let reviewDraft = null;
+
+const reviewsFor = (p) => state.reviews.filter((r) => r.pick === p.at);
+const myReview = (p) => reviewsFor(p).find((r) => r.key === myKey());
+const watchedHappened = (p) => !p.date || p.date <= state.now;
+function starText(v) {
+  if (v == null) return '';
+  const full = Math.floor(v + 0.25);
+  const half = v - full >= 0.25 && v - full < 0.75;
+  return '★'.repeat(full) + (half ? '½' : '');
+}
+function verdict(p) {
+  const rs = reviewsFor(p);
+  const w = rs.filter((r) => r.watched && r.stars);
+  const avg = w.length ? w.reduce((t, r) => t + r.stars, 0) / w.length : 0;
+  const sd = w.length > 1 ? Math.sqrt(w.reduce((t, r) => t + (r.stars - avg) ** 2, 0) / w.length) : 0;
+  const tally = {};
+  for (const q of Object.keys(Q)) {
+    tally[q] = {};
+    for (const r of w) for (const a of [].concat(r[q] || [])) if (a) tally[q][a] = (tally[q][a] || 0) + 1;
+  }
+  return { rs, w, n: w.length, avg, sd, tally, skipped: rs.filter((r) => !r.watched) };
+}
+
+function lbLink(p) {
+  return p.id ? `<a class="btn ghost small" href="https://letterboxd.com/tmdb/${p.id}/" target="_blank" rel="noopener">Log it on Letterboxd ↗</a>` : '';
+}
+
+function verdictHtml(p) {
+  const v = verdict(p);
+  if (!v.rs.length) return '<p class="note">No answers yet.</p>';
+  const top = (q) => Object.entries(v.tally[q]).sort((a, b) => b[1] - a[1]);
+  const rows = Object.keys(Q).map((q) => {
+    const t = top(q);
+    return t.length ? `<div class="v-row"><span class="k">${esc(Q[q].label)}</span>${t.map(([a, n]) => `<span class="chip on small-chip">${esc(a)}${n > 1 ? ` ×${n}` : ''}</span>`).join('')}</div>` : '';
+  }).join('');
+  const takes = v.w.filter((r) => r.take).map((r) => `<div class="why">“${esc(r.take)}” <b>— ${esc(r.name)}</b></div>`).join('');
+  const each = v.w.map((r) => `<span class="note">${esc(r.name)} <span class="stars">${starText(r.stars)}</span></span>`).join(' · ');
+  return `${v.n ? `<div class="verdict-score"><span class="stars big">${starText(v.avg)}</span> <b>${v.avg.toFixed(1)}</b> <span class="note">from ${v.n} ${v.n === 1 ? 'person' : 'people'}${v.n > 1 && v.sd >= 1.25 ? ' · divisive!' : ''}</span></div>
+    <div style="margin:4px 0 8px">${each}</div>` : ''}
+    ${rows}${takes}
+    ${v.skipped.length ? `<p class="note">Didn't watch: ${v.skipped.map((r) => esc(r.name)).join(', ')}</p>` : ''}`;
+}
+
+function reviewFormHtml(p) {
+  const d = reviewDraft;
+  const chip = (q, o) => {
+    const on = Q[q].multi ? d[q].includes(o) : d[q] === o;
+    return `<button class="chip ${on ? 'on' : ''}" data-q="${q}" data-o="${esc(o)}">${esc(o)}</button>`;
+  };
+  const starsInput = [1, 2, 3, 4, 5].map((n) => {
+    const fill = d.stars >= n ? 100 : d.stars >= n - 0.5 ? 50 : 0;
+    return `<span class="star" data-star="${n}"><span class="star-bg">★</span><span class="star-fg" style="width:${fill}%">★</span></span>`;
+  }).join('');
+  return `<div class="stars-input">${starsInput}<span class="note" id="starVal">${d.stars ? d.stars.toFixed(1) : 'Tap to rate'}</span></div>
+    <p class="note" style="margin:2px 0 10px">Tap the left side of a star for a half.</p>
+    ${Object.keys(Q).map((q) => `<div class="q"><div class="k">${esc(Q[q].label)}${Q[q].multi ? ' <span class="note">(pick any)</span>' : ''}</div><div class="chips">${Q[q].opts.map((o) => chip(q, o)).join('')}</div></div>`).join('')}
+    <label for="take">Hot take <span class="note">(optional)</span></label>
+    <input id="take" maxlength="200" placeholder="One line. Make it count." value="${esc(d.take)}">
+    <div><button id="sendReview" ${d.stars ? '' : 'disabled'}>Submit</button>
+    <button class="ghost" id="didntWatch">I didn't watch it</button></div>
+    <div id="reviewErr" class="err"></div>`;
+}
+
+function renderReview() {
+  const el = $('#reviewCard');
+  const eligible = state.picks.filter(watchedHappened);
+  if (!eligible.length || !me) { el.classList.add('hidden'); return; }
+  let p = reviewTarget ? state.picks.find((x) => x.at === reviewTarget) : null;
+  if (!p) p = eligible.find((x) => !myReview(x) && Date.now() - x.at < 120 * 86400000) || eligible[0];
+  const mine = myReview(p);
+  const answered = reviewsFor(p).length;
+  el.classList.remove('hidden');
+  let h = `<h2>${mine ? 'The verdict' : 'How was it?'}</h2>
+    <div class="rev-head">${posterImg(p)}
+      <div class="grow"><div class="t" style="font-size:20px">${esc(label(p))}</div>
+      <small class="note">${esc(p.by)}'s pick${p.date ? ' · ' + esc(fmtDate(p.date, { hour: undefined, minute: undefined })) : ''}</small>
+      <div>${lbLink(p)}</div></div></div>`;
+  if (mine && !reviewDraft) {
+    h += verdictHtml(p);
+    h += `<button class="ghost small" id="editReview">${mine.watched ? 'Change my answers' : 'Actually, I watched it'}</button>`;
+  } else {
+    if (!reviewDraft) reviewDraft = { stars: mine?.stars || 0, pace: mine?.pace || '', ending: mine?.ending || '', feel: [...(mine?.feel || [])], rewatch: mine?.rewatch || '', take: mine?.take || '' };
+    h += `<p class="note">${answered ? `${answered} ${answered === 1 ? 'person has' : 'people have'} answered. Yours unlocks what everyone said.` : 'Be the first to answer.'}</p>`;
+    h += reviewFormHtml(p);
+  }
+  el.innerHTML = h;
+  wireReview(p);
+}
+
+function wireReview(p) {
+  $('#editReview')?.addEventListener('click', () => {
+    const m = myReview(p);
+    reviewDraft = { stars: m?.stars || 0, pace: m?.pace || '', ending: m?.ending || '', feel: [...(m?.feel || [])], rewatch: m?.rewatch || '', take: m?.take || '' };
+    renderReview();
+  });
+  document.querySelectorAll('#reviewCard [data-star]').forEach((st) => st.addEventListener('click', (e) => {
+    const n = +st.dataset.star;
+    const rect = st.getBoundingClientRect();
+    reviewDraft.stars = e.clientX - rect.left < rect.width / 2 ? n - 0.5 : n;
+    reviewDraft.take = $('#take')?.value || reviewDraft.take;
+    renderReview();
+  }));
+  document.querySelectorAll('#reviewCard [data-q]').forEach((b) => b.addEventListener('click', () => {
+    const q = b.dataset.q, o = b.dataset.o;
+    if (Q[q].multi) reviewDraft[q] = reviewDraft[q].includes(o) ? reviewDraft[q].filter((x) => x !== o) : [...reviewDraft[q], o];
+    else reviewDraft[q] = reviewDraft[q] === o ? '' : o;
+    reviewDraft.take = $('#take')?.value || reviewDraft.take;
+    renderReview();
+  }));
+  $('#take')?.addEventListener('input', (e) => { reviewDraft.take = e.target.value; });
+  const sendIt = async (payload) => {
+    try {
+      await api('/api/review', { name: me, at: p.at, ...payload });
+      reviewDraft = null;
+      reviewTarget = p.at;
+      await load();
+    } catch (e) { $('#reviewErr').textContent = e.message; }
+  };
+  $('#sendReview')?.addEventListener('click', () => sendIt({ watched: true, ...reviewDraft }));
+  $('#didntWatch')?.addEventListener('click', () => sendIt({ watched: false }));
+}
+
+// ---------- scoreboard + year wrap-up ----------
+function renderStats() {
+  const scored = state.picks.map((p) => ({ p, v: verdict(p) })).filter((x) => x.v.n);
+  $('#statsCard').classList.toggle('hidden', !scored.length);
+  if (!scored.length) return;
+  const year = state.now.slice(0, 4) || String(new Date().getFullYear());
+
+  // picker scoreboard
+  const by = {};
+  for (const { p, v } of scored) (by[p.by] ||= []).push({ p, avg: v.avg });
+  const board = Object.entries(by).map(([name, list]) => ({
+    name, n: list.length, avg: list.reduce((t, x) => t + x.avg, 0) / list.length,
+    best: list.sort((a, b) => b.avg - a.avg)[0],
+  })).sort((a, b) => b.avg - a.avg);
+  let h = `<h3 class="sub" style="margin-top:0">Whose picks land best</h3>` + board.map((b, i) => `<div class="row">
+      <div class="rank">${i + 1}</div>
+      <div class="grow"><div class="t">${esc(b.name)}</div><small>${b.n} pick${b.n === 1 ? '' : 's'} · best: ${esc(b.best.p.title)}</small></div>
+      <div><span class="stars">${starText(b.avg)}</span> <b>${b.avg.toFixed(1)}</b></div></div>`).join('');
+
+  // year wrap-up
+  const yr = scored.filter(({ p }) => String(p.date || new Date(p.at).toISOString()).startsWith(year));
+  if (yr.length) {
+    const top = [...yr].sort((a, b) => b.v.avg - a.v.avg)[0];
+    const divisive = yr.filter((x) => x.v.n >= 2).sort((a, b) => b.v.sd - a.v.sd)[0];
+    const people = {};
+    const yearPicks = state.picks.filter((p) => String(p.date || new Date(p.at).toISOString()).startsWith(year) && watchedHappened(p));
+    for (const p of yearPicks) for (const r of reviewsFor(p)) {
+      const x = (people[r.key] ||= { name: r.name, watched: 0, stars: [] });
+      if (r.watched) { x.watched += 1; if (r.stars) x.stars.push(r.stars); }
+    }
+    const feel = {};
+    for (const { v } of yr) for (const [a, n] of Object.entries(v.tally.feel)) feel[a] = (feel[a] || 0) + n;
+    const topFeel = Object.entries(feel).sort((a, b) => b[1] - a[1])[0];
+    h += `<h3 class="sub">${esc(year)} wrap-up</h3>
+      <div class="wrap-grid">
+        <div class="stat"><div class="k">Top rated</div><div class="t">${esc(top.p.title)}</div><small class="note">${top.v.avg.toFixed(1)}★ · ${esc(top.p.by)}'s pick</small></div>
+        ${divisive && divisive.v.sd > 0 ? `<div class="stat"><div class="k">Most divisive</div><div class="t">${esc(divisive.p.title)}</div><small class="note">ratings from ${Math.min(...divisive.v.w.map((r) => r.stars))}★ to ${Math.max(...divisive.v.w.map((r) => r.stars))}★</small></div>` : ''}
+        <div class="stat"><div class="k">Movies watched</div><div class="t">${yearPicks.length}</div><small class="note">${yr.length} rated</small></div>
+        ${topFeel ? `<div class="stat"><div class="k">The club's vibe</div><div class="t">${esc(topFeel[0])}</div><small class="note">most-picked feeling</small></div>` : ''}
+      </div>
+      <div style="margin-top:10px">${Object.values(people).sort((a, b) => b.watched - a.watched).map((x) => `<div class="row"><div class="grow t">${esc(x.name)}</div>
+        <small>watched ${x.watched} of ${yearPicks.length}${x.stars.length ? ` · gives ${(x.stars.reduce((t, s) => t + s, 0) / x.stars.length).toFixed(1)}★ on average` : ''}</small></div>`).join('')}</div>`;
+  }
+  $('#statsHead').textContent = 'Scoreboard';
+  $('#stats').innerHTML = h;
+}
+
+// ---------- go see together (BAM + elsewhere) ----------
+let theaters = null;
+let showAllBam = false;
+const openFilms = new Set();
+
+async function loadTheaters() {
+  try { theaters = await api('/api/theaters'); }
+  catch (e) { theaters = { error: e.message, bam: [], elsewhere: [] }; }
+  renderOut();
+}
+
+const fmtShow = (d) => new Date(d).toLocaleString(undefined, { weekday: 'short', month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+const goingFor = (id) => state.outings.find((o) => o.id === id)?.people || [];
+
+function inviteText(o) {
+  return `🎟️ Movie club field trip? ${o.film} at BAM, ${fmtShow(o.start)}${o.venue ? ` (${o.venue})` : ''}. In so far: ${o.people.map((p) => p.name).join(', ')}.${o.ticket ? `\nTickets: ${o.ticket}` : ''}\nmajordudemedia.com`;
+}
+
+function renderPlans() {
+  const plans = state.outings.filter((o) => o.people.length);
+  $('#plans').innerHTML = plans.length ? `<h3 class="sub" style="margin-top:0">Plans</h3>` + plans.map((o) => `<div class="plan">
+      <div class="grow"><div class="t">${esc(o.film)}</div>
+        <small>${esc(fmtShow(o.start))}${o.venue ? ' · ' + esc(o.venue) : ''}</small>
+        <small><b>In:</b> ${o.people.map((p) => esc(p.name)).join(', ')}</small></div>
+      <div class="plan-btns">${o.ticket ? `<a class="btn small" href="${esc(o.ticket)}" target="_blank" rel="noopener">Tickets</a>` : ''}
+        <button class="small ghost" data-invite="${esc(o.id)}">Copy invite</button></div></div>`).join('') : '';
+  $('#plans').querySelectorAll('[data-invite]').forEach((b) => b.addEventListener('click', async () => {
+    const o = state.outings.find((x) => x.id === b.dataset.invite);
+    const msg = inviteText(o);
+    try { await navigator.clipboard.writeText(msg); b.textContent = 'Copied!'; } catch { prompt('Copy this:', msg); }
+  }));
+  if (theaters) renderOut();
+}
+
+function screeningChips(f) {
+  const shows = f.screenings;
+  if (!shows.length) return `<p class="note">${esc(f.status)}. Showtimes aren't posted yet. <a href="${esc(f.bamUrl)}" target="_blank" rel="noopener">BAM page ↗</a></p>`;
+  const open = openFilms.has(f.bamUrl);
+  // evenings and weekends first unless expanded
+  const nice = shows.filter((s) => { const d = new Date(s.start); return d.getHours() >= 17 || [0, 6].includes(d.getDay()); });
+  const list = open ? shows : (nice.length ? nice : shows).slice(0, 6);
+  return `<div class="shows">${list.map((s) => {
+    const ppl = goingFor(s.id);
+    const mine = ppl.some((p) => p.key === myKey());
+    return `<div class="show ${ppl.length ? 'has' : ''}">
+      <div class="grow"><b>${esc(fmtShow(s.start))}</b> <small class="note">${esc(s.venue)}${s.soldOut ? ' · sold out' : ''}</small>
+        ${ppl.length ? `<small>In: ${ppl.map((p) => esc(p.name)).join(', ')}</small>` : ''}</div>
+      <button class="small ${mine ? '' : 'ghost'}" data-going="${esc(f.bamUrl)}|${esc(s.id)}" ${!me || s.soldOut ? 'disabled' : ''}>${mine ? '✓ I\'m in' : 'I\'m in'}</button>
+      <a class="small-link" href="${esc(s.ticket)}" target="_blank" rel="noopener">Tickets</a>
+    </div>`;
+  }).join('')}</div>
+  ${shows.length > list.length ? `<button class="small ghost" data-more="${esc(f.bamUrl)}">All ${shows.length} screenings</button>` : ''}
+  ${open && nice.length ? `<button class="small ghost" data-less="${esc(f.bamUrl)}">Fewer</button>` : ''}`;
+}
+
+function renderOut() {
+  const el = $('#out');
+  if (!theaters) return;
+  if (theaters.error && !theaters.bam.length) { el.innerHTML = `<div class="err">${esc(theaters.error)}</div>`; return; }
+  const bam = theaters.bam;
+  const shown = showAllBam ? bam : bam.slice(0, 4);
+  let h = `<p class="note" style="margin-top:0">At BAM now and coming soon, ${theaters.tasteUsed ? 'ranked by what the club has liked' : 'best-reviewed first'}${theaters.wantFaster ? ', leaning livelier since recent picks felt slow' : ''}. Tap "I'm in" on a showtime and everyone sees who's going.${me ? '' : ' Pick your name at the top first.'}</p>`;
+  h += shown.map((f) => {
+    const t = f.tmdb;
+    const poster = t?.poster ? `<img class="poster" src="https://image.tmdb.org/t/p/w185${esc(t.poster)}" alt="" loading="lazy">`
+      : f.image ? `<img class="poster" src="${esc(f.image)}" alt="" loading="lazy" style="object-fit:cover">` : '<div class="poster"></div>';
+    return `<div class="bam-film">
+      <div class="bam-top">${poster}
+        <div class="grow"><div class="t">${esc(f.title)}</div>
+          <small class="note">${f.nowPlaying ? '<b>Now playing</b>' : esc(f.status)}${f.runtime ? ` · ${f.runtime} min` : ''}${f.price ? ` · $${f.price}` : ''}${t?.votes > 30 ? ` · ★ ${t.rating.toFixed(1)} TMDB` : ''}</small>
+          ${f.blurb ? `<div class="blurb">${esc(f.blurb)}</div>` : ''}
+          <div class="links"><a href="${esc(f.bamUrl)}" target="_blank" rel="noopener">BAM page ↗</a>${t ? ` · <a href="https://www.themoviedb.org/movie/${t.id}" target="_blank" rel="noopener">TMDB</a> · <a href="https://letterboxd.com/tmdb/${t.id}/" target="_blank" rel="noopener">Letterboxd</a>` : ''}</div>
+        </div></div>
+      ${screeningChips(f)}
+    </div>`;
+  }).join('') || '<p class="note">Couldn\'t load BAM\'s schedule right now.</p>';
+  if (bam.length > 4) h += `<button class="ghost small" id="bamAll">${showAllBam ? 'Show fewer' : `Show all ${bam.length} at BAM`}</button>`;
+  if (theaters.elsewhere?.length) {
+    h += `<details class="lb" style="margin-top:12px"><summary><span class="who">Elsewhere in theaters</span><span class="note">${theaters.elsewhere.length} picks</span></summary><div class="lb-body">`
+      + theaters.elsewhere.map((m) => `<div class="row">${posterImg(m)}<div class="grow"><div class="t">${esc(label(m))}</div>
+        <small>${m.rating ? `★ ${m.rating.toFixed(1)} TMDB · ` : ''}<a href="${esc(m.links.google)}" target="_blank" rel="noopener">Showtimes near ${esc(m.links.zip)}</a></small></div></div>`).join('')
+      + '</div></details>';
+  }
+  el.innerHTML = h;
+
+  el.querySelectorAll('[data-more]').forEach((b) => b.addEventListener('click', () => { openFilms.add(b.dataset.more); renderOut(); }));
+  el.querySelectorAll('[data-less]').forEach((b) => b.addEventListener('click', () => { openFilms.delete(b.dataset.less); renderOut(); }));
+  $('#bamAll')?.addEventListener('click', () => { showAllBam = !showAllBam; renderOut(); });
+  el.querySelectorAll('[data-going]').forEach((b) => b.addEventListener('click', async () => {
+    const [filmUrl, id] = b.dataset.going.split('|');
+    const f = theaters.bam.find((x) => x.bamUrl === filmUrl);
+    const s = f?.screenings.find((x) => x.id === id);
+    if (!s) return;
+    const going = !goingFor(id).some((p) => p.key === myKey());
+    b.disabled = true;
+    try {
+      await api('/api/theaters', { name: me, going, screening: { id: s.id, film: f.title, filmUrl, start: s.start, ticket: s.ticket, venue: s.venue } });
+      await load();
+    } catch (e) { alert(e.message); b.disabled = false; }
+  }));
+}
+
 load();
+loadTheaters();
 // refresh every 30s, but never while someone is typing or lining up options
 setInterval(() => {
   const typing = document.activeElement && ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName);

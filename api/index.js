@@ -10,8 +10,10 @@ import movie from '../server/movie.js';
 import ideas from '../server/ideas.js';
 import letterboxd from '../server/letterboxd.js';
 import watchlist from '../server/watchlist.js';
+import review from '../server/review.js';
+import theaters from '../server/theaters.js';
 
-const routes = { state, search, options, vote, admin, movie, ideas, letterboxd, watchlist };
+const routes = { state, search, options, vote, admin, movie, ideas, letterboxd, watchlist, review, theaters };
 
 export default async function handler(req, res) {
   const name = String(req.query.route || '').split('/')[0];

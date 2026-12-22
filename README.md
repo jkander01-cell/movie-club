@@ -12,6 +12,10 @@ Lives at **majordudemedia.com**.
 - Each option shows its genres, runtime, a short summary, and where it's streaming in the US (streaming data from JustWatch via TMDB). The picker can add a note on why they chose each one.
 - Movies in theaters show a "Playing at BAM" link when they're on BAM's Now Playing list (read from bam.org/film), plus links to all showtimes near 11217 and Fandango. Live showtimes for every theater would need a paid showtimes service.
 - Whoever's picking can hit "Need ideas?" for suggestions based on their watchlist and well-rated Letterboxd films, limited to what's streaming on the services they check off, plus a list of what's in theaters now (BAM first).
+- After the watch date, everyone gets a "How was it?" card: half-star rating, pace, ending, how it felt, rewatch, and a one-line hot take, or "I didn't watch it". Other people's answers stay hidden until you answer. Each pick gets a club verdict, and there's a "Log it on Letterboxd" button.
+- A scoreboard shows whose picks the club rates highest, plus a year wrap-up: top rated, most divisive, movies watched, the club's vibe, and how often each person watched.
+- The club's ratings feed back into suggestions: well-rated picks act like watchlist movies, genres that scored badly get pushed down, and if recent picks felt slow it leans livelier.
+- "Go see together" lists what's at BAM now and coming soon, read from bam.org/film and each film's page (real screening times, ticket links, price, which BAM cinema), ranked by the club's taste and skipping movies the club already picked. Tap "I'm in" on a screening and everyone sees who's going; plans show at the top with a ticket link and a "Copy invite" button. A few big releases elsewhere are listed too.
 - Everyone keeps a watchlist. The picker can turn watchlist movies into options with one tap.
 - Anyone can add their Letterboxd username. The site links their profile, shows what the club watched recently (from each person's public Letterboxd diary feed), and flags "Seen by…" on this month's options.
 - Organizer page at `/organizer` (passcode only). The homepage links to it with the small ✦ in the footer.
@@ -33,6 +37,8 @@ server/              the handlers (not functions themselves)
   movie.js           GET  /api/movie?id=   genres, summary, runtime, where to stream
   ideas.js           GET/POST /api/ideas   streaming services list / movie ideas for the picker
   letterboxd.js      GET/POST /api/letterboxd  save a username / read someone's recent diary
+  review.js          POST /api/review      ratings and answers after a movie
+  theaters.js        GET/POST /api/theaters  BAM films + screenings / "I'm in" for a screening
   admin.js           POST /api/admin       organizer actions (needs passcode)
 public/              everything the browser loads
   index.html         homepage

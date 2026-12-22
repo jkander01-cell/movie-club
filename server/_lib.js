@@ -12,6 +12,8 @@ export const K = {
   dates: 'mc:dates',   // string: JSON { dates: ['YYYY-MM-DDTHH:MM' in the club's time zone], setAt } — set by the organizer
   dateVotes: 'mc:datevotes', // hash: voter slug -> JSON { name, dates: [indexes that work], at }
   lock: 'mc:lock',     // short-lived lock so voting can't be closed twice at once
+  reviews: 'mc:reviews', // hash: '<pick at>|<member slug>' -> JSON { name, watched, stars, pace, ending, feel: [], rewatch, take, at }
+  outings: 'mc:outings', // hash: BAM screening id -> JSON { film, filmUrl, start, ticket, venue, people: [{ key, name }] }
   picks: 'mc:picks',   // list: newest pick first, JSON
   watch: 'mc:watch',   // hash: member slug -> JSON { name, movies: [] }
   letterboxd: 'mc:letterboxd', // hash: member slug -> Letterboxd username
@@ -235,42 +237,144 @@ const norm = (t) => String(t || '').toLowerCase().normalize('NFKD').replace(/[̀
   .replace(/&amp;/g, '&').replace(/&[a-z]+;|&#\d+;/g, '').replace(/[‘’']/g, '')
   .replace(/[^a-z0-9]+/g, ' ').trim();
 
-// What's at BAM, read from the public film page (bam.org/film). Each film there is a link like
-// /film/2026/paper-tiger whose text reads "Film Paper Tiger Now Playing ...".
-// Cached for a few hours per server instance.
-let bamCache = { at: 0, films: [] };
+// ---------- BAM ----------
+// bam.org/film lists current and upcoming films as blocks like
+//   <div class="productionblock" data-sort-title="Wild Horse Nine" ...> <a href="/film/2026/wild-horse-nine"> ...
+//   <p class="bam-block-2x2-date">Now Playing</p>
+// with a "Past events" heading before older films. Each film page carries schema.org Event data
+// (JSON-LD) for every screening: start time, ticket link, price, availability and which BAM cinema.
+// Results are cached for a while per server instance.
+const BAM = 'https://www.bam.org';
+const UA = { 'User-Agent': 'our-cool-ass-movie-club (majordudemedia.com)', Accept: 'text/html' };
+const decodeHtml = (t) => String(t || '').replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/&quot;/g, '"')
+  .replace(/&#0?39;|&rsquo;|&lsquo;/g, "'").replace(/&ldquo;|&rdquo;/g, '"').replace(/&mdash;/g, '—').replace(/&ndash;/g, '–')
+  .replace(/&nbsp;/g, ' ').replace(/&[a-z]+;|&#\d+;/g, '').replace(/\s+/g, ' ').trim();
+
+let bamListCache = { at: 0, films: [] };
 export async function bamFilms() {
-  if (Date.now() - bamCache.at < 3 * 3600 * 1000) return bamCache.films;
+  if (Date.now() - bamListCache.at < 2 * 3600 * 1000) return bamListCache.films;
   try {
-    const r = await fetch('https://www.bam.org/film', { headers: { 'User-Agent': 'our-cool-ass-movie-club (majordudemedia.com)', Accept: 'text/html' } });
+    const r = await fetch(BAM + '/film', { headers: UA });
     if (!r.ok) throw new Error(String(r.status));
-    const html = await r.text();
-    const bySlug = new Map();
-    for (const m of html.matchAll(/<a[^>]+href="([^"]*\/film\/[^"#?]+)"[^>]*>([\s\S]*?)<\/a>/gi)) {
-      const href = m[1].startsWith('http') ? m[1] : 'https://www.bam.org' + m[1];
-      const slugPart = href.replace(/\/+$/, '').split('/').pop();
-      const label = norm(m[2].replace(/<[^>]+>/g, ' '));
-      const f = bySlug.get(href) || { url: href, slug: slugPart.replace(/-/g, ' '), labels: [] };
-      if (label) f.labels.push(label);
-      bySlug.set(href, f);
-    }
-    bamCache = { at: Date.now(), films: [...bySlug.values()] };
+    let html = await r.text();
+    const past = html.indexOf('Past events');
+    if (past > 0) html = html.slice(0, past);
+    const films = html.split('class="productionblock"').slice(1).map((b) => {
+      const href = (b.match(/href="([^"]*\/film\/[^"#?]+)"/) || [])[1] || '';
+      const title = decodeHtml((b.match(/data-sort-title="([^"]*)"/) || [])[1] || (b.match(/<h3[^>]*>([\s\S]*?)<\/h3>/) || [])[1]);
+      const status = decodeHtml((b.match(/bam-block-2x2-date">([\s\S]*?)<\/p>/) || [])[1]);
+      const label = decodeHtml((b.match(/bam-block-2x2-label">([\s\S]*?)<\/div>/) || [])[1]);
+      const img = (b.match(/<img src=['"]?([^ '">]+)/) || [])[1] || '';
+      return {
+        title,
+        url: href ? (href.startsWith('http') ? href : BAM + href) : '',
+        status,
+        nowPlaying: /now playing/i.test(status),
+        series: /series/i.test(label),
+        image: img ? (img.startsWith('http') ? img : BAM + img) : '',
+      };
+    }).filter((f) => f.title && f.url);
+    bamListCache = { at: Date.now(), films };
   } catch {
-    bamCache = { at: Date.now() - 2.5 * 3600 * 1000, films: [] }; // try again in ~30 min
+    bamListCache = { at: Date.now() - 1.5 * 3600 * 1000, films: bamListCache.films || [] }; // retry in ~30 min
   }
-  return bamCache.films;
+  return bamListCache.films;
 }
 
-// Is this title playing at BAM now? Matches the film's link address or the start of its listing text.
+const bamFilmCache = new Map();
+export async function bamFilm(url) {
+  const hit = bamFilmCache.get(url);
+  if (hit && Date.now() - hit.at < 3600 * 1000) return hit.data;
+  let data = { screenings: [], description: '', runtime: null, price: null };
+  try {
+    const r = await fetch(url, { headers: UA });
+    if (!r.ok) throw new Error(String(r.status));
+    const html = await r.text();
+    const events = [];
+    for (const m of html.matchAll(/<script[^>]+application\/ld\+json[^>]*>([\s\S]*?)<\/script>/gi)) {
+      try {
+        const j = JSON.parse(m[1]);
+        const list = Array.isArray(j) ? j : (j.graph || j['@graph'] || [j]);
+        events.push(...list.filter((e) => e && /Event$/.test(e['@type'] || '')));
+      } catch { /* skip bad block */ }
+    }
+    const now = Date.now();
+    data.screenings = events
+      .filter((e) => e.startDate && Date.parse(e.startDate) > now && !/Cancelled|Postponed/i.test(e.eventStatus || ''))
+      .map((e) => ({
+        id: (String(e.offers?.url || '').match(/(\d+)\/?$/) || [])[1] || e.startDate,
+        start: String(e.startDate).slice(0, 16),             // wall-clock time in New York, e.g. 2026-12-21T16:10
+        ticket: e.offers?.url || url,
+        price: Number(e.offers?.price) || null,
+        soldOut: /SoldOut/i.test(e.offers?.availability || ''),
+        venue: String(e.location?.name || '').replace(/^BAM Rose Cinemas at /, '').replace('Peter Jay Sharp Building', 'Peter Jay Sharp'),
+      }))
+      .sort((a, b) => a.start.localeCompare(b.start));
+    data.description = decodeHtml(events[0]?.description || '');
+    data.price = data.screenings[0]?.price || null;
+    const rt = decodeHtml((html.match(/RUNNING TIME<\/h2>\s*<div[^>]*>([\s\S]*?)<\/div>/i) || [])[1]);
+    data.runtime = Number((rt.match(/(\d+)\s*min/) || [])[1]) || null;
+  } catch { /* leave empty */ }
+  bamFilmCache.set(url, { at: Date.now(), data });
+  return data;
+}
+
+// Is this title playing at BAM now? Returns its BAM page.
 export async function atBam(title) {
   const t = norm(title);
   if (t.length < 2) return null;
   const films = await bamFilms();
-  const hit = films.find((f) => f.slug === t || f.labels.some((l) => l === t || l.startsWith(`film ${t} `) || l === `film ${t}`));
-  // the page also lists earlier films from the year, so only count ones marked "Now Playing"
-  if (!hit || !hit.labels.some((l) => l.includes(' now playing'))) return null;
-  return { url: hit.url, nowPlaying: true };
+  const hit = films.find((f) => f.nowPlaying && (norm(f.title) === t || f.url.endsWith('/' + t.replace(/ /g, '-'))));
+  return hit ? { url: hit.url, nowPlaying: true } : null;
 }
+
+// ---------- club taste: what the club rated well or badly, as TMDB genre weights ----------
+const detailCache = new Map();
+export async function tmdbGenres(id) {
+  if (detailCache.has(id)) return detailCache.get(id);
+  const d = await tmdb(`/movie/${id}`).catch(() => null);
+  const g = (d?.genres || []).map((x) => x.id);
+  detailCache.set(id, g);
+  return g;
+}
+
+export const ENERGETIC_GENRES = [28, 12, 35, 53, 80, 878]; // action, adventure, comedy, thriller, crime, sci-fi
+
+export async function clubTaste() {
+  const [picksRaw, reviewsFlat, watchFlat] = await pipeline([
+    ['LRANGE', K.picks, '0', '59'], ['HGETALL', K.reviews], ['HGETALL', K.watch],
+  ]);
+  const picks = (picksRaw || []).map((p) => { try { return JSON.parse(p); } catch { return null; } }).filter((p) => p && p.id);
+  const reviews = hashEntries(reviewsFlat).map(([k, v]) => ({ pick: Number(k.split('|')[0]), ...v }));
+  const weights = {};
+  const liked = [];
+  const disliked = [];
+  let slow = 0, paceAnswers = 0;
+  for (const p of picks.slice(0, 24)) {
+    const rs = reviews.filter((r) => r.pick === p.at && r.watched && r.stars);
+    if (!rs.length) continue;
+    const avg = rs.reduce((t, r) => t + r.stars, 0) / rs.length;
+    const genres = await tmdbGenres(p.id);
+    const w = avg - 3; // +2 for a 5-star movie, -2.5 for half a star
+    for (const g of genres) weights[g] = (weights[g] || 0) + w;
+    if (avg >= 3.5) liked.push({ id: p.id, title: p.title, avg });
+    if (avg <= 2.5) disliked.push({ id: p.id, title: p.title, avg });
+    if (picks.indexOf(p) < 3) {
+      for (const r of rs) if (r.pace) { paceAnswers += 1; if (r.pace === 'dragged' || r.pace === 'slow burn') slow += 1; }
+    }
+  }
+  // watchlists count a little too
+  const watchIds = [];
+  for (const [, w] of hashEntries(watchFlat)) for (const m of (w.movies || []).slice(0, 8)) if (m.id) watchIds.push(m.id);
+  for (const id of [...new Set(watchIds)].slice(0, 24)) for (const g of await tmdbGenres(id)) weights[g] = (weights[g] || 0) + 0.3;
+  // if recent picks mostly felt slow, nudge toward livelier genres
+  const wantFaster = paceAnswers >= 2 && slow / paceAnswers > 0.5;
+  if (wantFaster) for (const g of ENERGETIC_GENRES) weights[g] = (weights[g] || 0) + 1;
+  liked.sort((a, b) => b.avg - a.avg);
+  return { weights, liked, disliked, wantFaster };
+}
+
+export const tasteScore = (genreIds, weights) => (genreIds || []).reduce((t, g) => t + (weights[g] || 0), 0);
 
 export function showtimeLinks(title, year) {
   const q = encodeURIComponent(`${title} showtimes near ${SHOWTIMES_ZIP}`);

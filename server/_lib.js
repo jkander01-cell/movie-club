@@ -209,13 +209,13 @@ async function doFinalize() {
     const m = round.options[0];
     pick = { ...m, mode: 'random', by: round.drawnFrom || 'the hat', fromKey: round.drawnFromKey || '', drawnBy: round.drawnBy || '',
       theme: meta.theme || '', ...when, at: Date.now() };
-    // it's no longer a "want to see": take it off that person's watchlist
-    if (round.drawnFromKey) {
-      const raw = await redis('HGET', K.watch, round.drawnFromKey);
+    // it's no longer a "want to see": take it off every watchlist it was on
+    for (const wk of round.drawnFromKeys || (round.drawnFromKey ? [round.drawnFromKey] : [])) {
+      const raw = await redis('HGET', K.watch, wk);
       try {
         const w = JSON.parse(raw);
         w.movies = (w.movies || []).filter((x) => (m.id ? x.id !== m.id : x.title !== m.title));
-        extra.push(w.movies.length ? ['HSET', K.watch, round.drawnFromKey, JSON.stringify(w)] : ['HDEL', K.watch, round.drawnFromKey]);
+        extra.push(w.movies.length ? ['HSET', K.watch, wk, JSON.stringify(w)] : ['HDEL', K.watch, wk]);
       } catch { /* no watchlist */ }
     }
   } else if (closed === 'recommend') {
@@ -259,6 +259,40 @@ async function doFinalize() {
     ['DEL', K.dateVotes],
   ]);
   return pick;
+}
+
+// ---------- the random-draw hat ----------
+// Everyone gets an equal share of the hat, split across their watchlist. A movie on several
+// watchlists collects a share from each person, then that total is multiplied by how many lists
+// it's on, so shared movies are much more likely (2 lists: about 4x, 3 lists: about 9x).
+const movieKey = (m) => (m.id ? `id:${m.id}` : `t:${String(m.title || '').toLowerCase().trim()}|${m.year || ''}`);
+export function hatOdds(watchlists, members, picks) {
+  const memberKeys = new Set((members || []).map(slug));
+  const picked = new Set((picks || []).filter((p) => p.id).map((p) => `id:${p.id}`));
+  const lists = watchlists
+    .filter((w) => !memberKeys.size || memberKeys.has(w.key))
+    .map((w) => ({ key: w.key, name: w.name, movies: (w.movies || []).filter((m) => !picked.has(movieKey(m))) }))
+    .filter((w) => w.movies.length);
+  const byMovie = new Map();
+  for (const w of lists) {
+    const share = 1 / w.movies.length;
+    for (const m of w.movies) {
+      const k = movieKey(m);
+      const e = byMovie.get(k) || { movie: m, people: [], shares: 0 };
+      if (!e.people.some((p) => p.key === w.key)) { e.people.push({ key: w.key, name: w.name }); e.shares += share; }
+      byMovie.set(k, e);
+    }
+  }
+  const entries = [...byMovie.values()].map((e) => ({ ...e, weight: e.shares * e.people.length }));
+  const total = entries.reduce((t, e) => t + e.weight, 0) || 1;
+  return entries.map((e) => ({ ...e, odds: e.weight / total })).sort((a, b) => b.odds - a.odds);
+}
+export function drawFromHat(entries) {
+  // crypto-random pick, weighted by odds
+  const r = randomIndex(1e9) / 1e9;
+  let acc = 0;
+  for (const e of entries) { acc += e.odds; if (r < acc) return e; }
+  return entries[entries.length - 1];
 }
 
 export function cleanName(n) {

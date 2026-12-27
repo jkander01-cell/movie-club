@@ -6,7 +6,7 @@
 //               { action: 'unchoose', name }
 import {
   K, redis, pipeline, hashEntries, parseMeta, parseRound, parseDates, pastDeadline, finalize, closeIfDone,
-  randomIndex, body, send, fail, cleanName, cleanMovie, slug,
+  hatOdds, drawFromHat, body, send, fail, cleanName, cleanMovie, slug,
 } from './_lib.js';
 
 const sameMovie = (a, b) => (a.id && b.id ? a.id === b.id : a.title === b.title);
@@ -33,25 +33,23 @@ export default async function handler(req, res) {
       if (got !== 'OK') return send(res, 409, { error: 'Someone is drawing right now. Refresh in a second.' });
       try {
         const [watchFlat, picksRaw] = await pipeline([['HGETALL', K.watch], ['LRANGE', K.picks, '0', '-1']]);
-        const watched = (picksRaw || []).map((p) => { try { return JSON.parse(p); } catch { return null; } }).filter(Boolean);
-        const done = (m) => watched.some((p) => p.id && sameMovie(p, m));
-        const memberKeys = new Set(meta.members.map(slug));
-        // the hat: each person with movies gets an equal chance, then one of their movies at random
-        const people = hashEntries(watchFlat)
-          .filter(([k]) => !memberKeys.size || memberKeys.has(k))
-          .map(([k, w]) => ({ key: k, name: w.name, movies: (w.movies || []).filter((m) => !done(m)) }))
-          .filter((p) => p.movies.length);
-        if (!people.length) return send(res, 400, { error: 'The hat is empty. Add movies to your watchlists first.' });
-        const who = people[randomIndex(people.length)];
-        const movie = who.movies[randomIndex(who.movies.length)];
-        const pool = people.flatMap((p) => p.movies.map((m) => m.title)).slice(0, 80);
-        const round = { mode: 'random', options: [movie], drawnFrom: who.name, drawnFromKey: who.key, drawnBy: name, drawnAt: Date.now() };
+        const picks = (picksRaw || []).map((p) => { try { return JSON.parse(p); } catch { return null; } }).filter(Boolean);
+        const watchlists = hashEntries(watchFlat).map(([k, w]) => ({ key: k, name: w.name, movies: w.movies || [] }));
+        const hat = hatOdds(watchlists, meta.members, picks);
+        if (!hat.length) return send(res, 400, { error: 'The hat is empty. Add movies to your watchlists first.' });
+        const win = drawFromHat(hat);
+        const movie = win.movie;
+        const names = win.people.map((p) => p.name);
+        const fromLabel = names.length === 1 ? names[0] : names.length === 2 ? `${names[0]} and ${names[1]}` : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+        const pool = hat.map((e) => e.movie.title).slice(0, 80);
+        const round = { mode: 'random', options: [movie], drawnFrom: fromLabel, drawnFromKey: win.people[0].key,
+          drawnFromKeys: win.people.map((p) => p.key), shared: win.people.length, odds: win.odds, drawnBy: name, drawnAt: Date.now() };
         await pipeline([['SET', K.round, JSON.stringify(round)], ['DEL', K.votes]]);
         // no watch dates to vote on: the month is settled right away
         let pick = null;
         if (!parseDates(datesRaw).length) pick = await finalize();
         else pick = await closeIfDone();
-        return send(res, 200, { ok: true, movie, from: who.name, pool, closed: !!pick });
+        return send(res, 200, { ok: true, movie, from: fromLabel, shared: win.people.length, odds: win.odds, pool, closed: !!pick });
       } finally {
         await redis('DEL', 'mc:drawlock');
       }

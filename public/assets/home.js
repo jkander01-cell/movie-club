@@ -273,6 +273,28 @@ function waitingNote() {
 const MODE_LABEL = { random: '🎲 Random draw month', recommend: '💌 Recommendation month', vote: "🗳️ Picker's choice" };
 let reel = null;   // the spinning titles while a draw happens
 
+// same weighting as the server: equal share per person, and shared movies count once per list, times the number of lists
+const hatKey = (m) => (m.id ? `id:${m.id}` : `t:${String(m.title || '').toLowerCase().trim()}|${m.year || ''}`);
+function hatOdds() {
+  const picked = new Set(state.picks.filter((p) => p.id).map((p) => `id:${p.id}`));
+  const members = new Set(state.meta.members.map(slug));
+  const by = new Map();
+  for (const w of state.watchlists) {
+    if (members.size && !members.has(w.key)) continue;
+    const movies = w.movies.filter((m) => !picked.has(hatKey(m)));
+    for (const m of movies) {
+      const k = hatKey(m);
+      const e = by.get(k) || { movie: m, people: [], shares: 0 };
+      if (!e.people.some((p) => p.key === w.key)) { e.people.push({ key: w.key, name: w.name }); e.shares += 1 / movies.length; }
+      by.set(k, e);
+    }
+  }
+  const list = [...by.values()].map((e) => ({ ...e, weight: e.shares * e.people.length }));
+  const total = list.reduce((t, e) => t + e.weight, 0) || 1;
+  return list.map((e) => ({ ...e, odds: e.weight / total })).sort((a, b) => b.odds - a.odds);
+}
+const pct = (x) => (x >= 0.1 ? `${Math.round(x * 100)}%` : x >= 0.01 ? `${(x * 100).toFixed(1)}%` : '<1%');
+
 function hatPool() {
   const picked = new Set(state.picks.map((p) => p.id).filter(Boolean));
   const members = new Set(state.meta.members.map(slug));
@@ -289,17 +311,24 @@ function randomView() {
     return `<div class="drawn">${posterImg(m, 'poster big', 'w342')}
       <div class="grow"><div class="note">The hat says…</div>
         <div class="title">${esc(label(m))}</div>
-        <div class="note">from <b>${esc(round.drawnFrom)}</b>'s watchlist · drawn by ${esc(round.drawnBy)}</div>
+        <div class="note">from <b>${esc(round.drawnFrom)}</b>'s watchlist${round.shared > 1 ? 's 🤝' : ''} · drawn by ${esc(round.drawnBy)}${round.odds ? ` · it had a ${pct(round.odds)} chance` : ''}</div>
         ${seenTag(m)}${infoBlock(m)}
       </div></div>`;
   }
   const pool = hatPool();
-  const total = pool.reduce((t, p) => t + p.movies.length, 0);
+  const odds = hatOdds();
+  const total = odds.length;
+  const shared = odds.filter((e) => e.people.length > 1);
   if (reel) return `<div class="reel"><div class="reel-title">${esc(reel)}</div><div class="note">Shaking the hat…</div></div><div id="monthErr" class="err"></div>`;
-  return `<p>Everyone's watchlists go into the hat. One tap draws this month's movie.</p>
+  return `<p>Everyone's watchlists go into the hat. One tap draws this month's movie. Movies on more than one person's list are a lot more likely.</p>
     <div class="hat">${pool.length ? pool.map((p) => `<span class="chip on small-chip">${esc(p.name)} · ${p.movies.length}</span>`).join('') : '<span class="note">The hat is empty. Add movies to your watchlist below.</span>'}</div>
+    ${shared.length ? `<div class="shared-box"><div class="k">🤝 On more than one list</div>${shared.slice(0, 6).map((e) => `<div class="odds-row"><span class="t">${esc(label(e.movie))}</span>
+      <span class="note">${e.people.map((p) => esc(p.name)).join(' + ')}</span><span class="pct">${pct(e.odds)}</span></div>`).join('')}</div>` : ''}
+    ${total > 1 ? `<details class="lb odds"><summary><span class="who">Odds for every movie</span><span class="note">${total} in the hat</span></summary><div class="lb-body">
+      ${odds.map((e) => `<div class="odds-row"><span class="t">${esc(e.movie.title)}</span><span class="note">${e.people.map((p) => esc(p.name)).join(' + ')}</span><span class="pct">${pct(e.odds)}</span></div>`).join('')}
+    </div></details>` : ''}
     ${total ? `<button id="drawBtn" class="big" ${!me || state.pastDeadline ? 'disabled' : ''}>Draw a movie 🎲</button>
-      <p class="note">${total} movie${total === 1 ? '' : 's'} in the hat · one draw a month · fair: it picks a person first, then one of their movies.${me ? '' : ' Pick your name at the top first.'}</p>` : ''}
+      <p class="note">One draw a month. Everyone gets an equal share of the hat, so a long watchlist doesn't drown out a short one.${me ? '' : ' Pick your name at the top first.'}</p>` : ''}
     <div id="monthErr" class="err"></div>`;
 }
 
@@ -351,7 +380,7 @@ let recList = [];
 function wireModes() {
   const err = (m) => { const e = $('#monthErr'); if (e) e.textContent = m; };
   $('#drawBtn')?.addEventListener('click', async () => {
-    const pool = hatPool().flatMap((p) => p.movies.map((m) => m.title));
+    const pool = hatOdds().map((e) => e.movie.title);
     let n = 0;
     reel = pool[0] || '…';
     renderMonth();
@@ -435,6 +464,12 @@ function wireMonth() {
 }
 
 // ---------- watchlists ----------
+function alsoOn(m, ownerKey) {
+  const k = hatKey(m);
+  const others = state.watchlists.filter((w) => w.key !== ownerKey && w.movies.some((x) => hatKey(x) === k)).map((w) => w.name);
+  return others.length ? `<div class="also">🤝 also on ${others.map(esc).join(', ')}'s</div>` : '';
+}
+
 function renderWatch() {
   const mk = myKey();
   const lists = [...state.watchlists];
@@ -451,7 +486,7 @@ function renderWatch() {
   const movies = lists.find((w) => w.key === viewing)?.movies || [];
   const canOffer = isPicker() && (draft || !state.round);
   $('#watchGrid').innerHTML = movies.length
-    ? movies.map((m, i) => `<div class="item">${posterImg(m)}<div class="t">${esc(label(m))}</div>
+    ? movies.map((m, i) => `<div class="item">${posterImg(m)}<div class="t">${esc(label(m))}</div>${alsoOn(m, viewing)}
         ${canOffer ? `<button data-a="offer" data-i="${i}">Make it an option</button>` : ''}
         ${mine ? `<button class="ghost" data-a="remove" data-i="${i}">✕</button>` : `<button class="ghost" data-a="steal" data-i="${i}">+ Mine</button>`}</div>`).join('')
     : `<div class="note">${mine ? 'Nothing here yet. Search above to add movies.' : 'This list is empty.'}</div>`;

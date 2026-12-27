@@ -5,7 +5,7 @@ Lives at **majordudemedia.com**.
 
 - Each month it's one person's turn. They choose 1 to 3 movies (TMDB search with posters).
 - Three ways to choose a month's movie. Random draw and recommendation months alternate on their own; the organizer can switch any month to picker's choice, and the alternation picks back up after.
-  - **Random draw:** everyone's watchlists go into the hat. The draw picks a person at random, then one of their movies, so long watchlists don't drown out short ones. Anyone can hit "Draw a movie" once; the drawn movie comes off that watchlist. The organizer can put it back for a redraw.
+  - **Random draw:** everyone's watchlists go into the hat. Each person gets an equal share, split across their list, so long watchlists don't drown out short ones. A movie on several watchlists collects a share from each person and is then multiplied by the number of lists it's on (2 lists: about 4x the chance, 3 lists: about 9x). The hat shows shared movies and everyone's odds. Anyone can hit "Draw a movie" once; the drawn movie comes off that watchlist. The organizer can put it back for a redraw.
   - **Recommendation month:** everyone recommends up to 3 movies they love (with a why), then picks one of someone else's to watch. Each person rates and quizzes their own movie, and a "Best recommenders" board tracks whose recs land. Unchosen recommendations carry over.
   - **Picker's choice:** the person whose turn it is offers 1 to 3 movies and everyone votes.
 - One movie a month. The organizer sets up to 3 watch dates for the month; the organizer page suggests weekend evenings (skipping big holidays) and can pick 3 automatically.

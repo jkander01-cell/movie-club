@@ -57,7 +57,7 @@ export async function filmFacts(movie) {
   const writers = (credits.crew || []).filter((c) => /Screenplay|Writer/.test(c.job)).slice(0, 3).map((c) => c.name);
   const composer = (credits.crew || []).find((c) => c.job === 'Original Music Composer')?.name || '';
   const dop = (credits.crew || []).find((c) => c.job === 'Director of Photography')?.name || '';
-  const cast = (credits.cast || []).slice(0, 10).map((c) => ({ id: c.id, name: c.name, character: c.character }));
+  const cast = (credits.cast || []).slice(0, 10).map((c) => ({ id: c.id, name: c.name, character: c.character, profile: c.profile_path || '' }));
   // other films by the director and the top 3 actors
   const people = [...directors.map((p) => ({ ...p, role: 'director' })), ...cast.slice(0, 3).map((p) => ({ ...p, role: 'actor' }))];
   const filmographies = await Promise.all(people.map(async (p) => {
@@ -103,18 +103,23 @@ ${plot}
 Write the quiz as JSON in exactly this shape:
 {
   "questions": [
-    { "kind": "plot", "q": "question", "options": ["A", "B", "C", "D"], "answer": 0, "explain": "one short sentence" }
+    { "type": "mc", "kind": "plot", "q": "question", "options": ["A", "B", "C", "D"], "answer": 0, "explain": "one short sentence" },
+    { "type": "tf", "kind": "plot", "q": "a statement about the film", "answer": true, "explain": "one short sentence" },
+    { "type": "order", "kind": "plot", "q": "Put these moments in order", "events": ["first", "second", "third", "fourth"], "explain": "one short sentence" }
   ],
   "deepCut": { "q": "open question with many correct answers", "answers": ["accepted answer", "..."], "explain": "one short sentence" }
 }
 
 Rules:
-- Exactly 10 questions: 8 with "kind": "plot", then 2 with "kind": "beyond".
-- Plot questions must be answerable from the plot summary alone, in the order things happen in the film, from the opening to the ending. Mix easy and hard. Ask about specific moments, choices, places, objects, reveals and the ending. The last plot question should be about the ending.
-- "beyond" questions are about the director, writers or actors and their OTHER films, using only the facts listed above.
-- Each question has exactly 4 options, one clearly correct, three plausible but wrong (use real names and details from the film for wrong options where possible). "answer" is the index (0-3) of the correct option.
+- Exactly 11 questions, in this order:
+  1. Five "mc" questions with "kind": "plot", in the order things happen in the film, from the opening to the ending. The last one is about the ending.
+  2. Three "tf" questions with "kind": "plot": statements a careful viewer can judge true or false. Mix true and false (at least one of each). Make the false ones plausible: change one detail of something that really happens.
+  3. One "order" question: 4 short moments from the film (each under 12 words), listed in the order they happen. Spread them across the film.
+  4. Two "mc" questions with "kind": "beyond", about the director, writers or actors and their OTHER films, using only the facts listed above.
+- Plot questions must be answerable from the plot summary alone. Ask about specific moments, choices, places, objects and reveals. Mix easy and hard.
+- Each "mc" question has exactly 4 options, one clearly correct, three plausible but wrong (use real names and details from the film for wrong options where possible). "answer" is the index (0-3) of the correct option.
 - Keep questions under 25 words and options under 8 words. Be playful but clear. No trick questions, no "all of the above".
-- "deepCut" is one open question that has many valid answers from the film, like naming a character, a place they go, or a weapon or object used. List every valid answer you can find (at least 6), using the names exactly as written in the plot summary or cast list, including common short forms (first names, last names).
+- "deepCut" is one open question that has many valid answers from the film, like naming a character, a place they go, or an object that matters. List every valid answer you can find (at least 6), using the names exactly as written in the plot summary or cast list, including common short forms (first names, last names).
 - Never invent facts that are not in the material above.
 Return only the JSON.`;
 }
@@ -176,29 +181,55 @@ export function cleanQuiz(raw) {
     const s = raw.trim().replace(/^```(?:json)?\s*/i, '').replace(/```$/, '');
     j = JSON.parse(s);
   }
+  const txt = (v, n) => String(v ?? '').trim().slice(0, n);
   const questions = (Array.isArray(j.questions) ? j.questions : [])
     .map((x) => {
-      const options = (Array.isArray(x.options) ? x.options : []).map((o) => String(o).trim().slice(0, 120)).filter(Boolean);
+      const kind = x.kind === 'beyond' ? 'beyond' : 'plot';
+      const q = txt(x.q, 300);
+      const explain = txt(x.explain, 300);
+      const type = x.type || (Array.isArray(x.options) ? 'mc' : typeof x.answer === 'boolean' ? 'tf' : Array.isArray(x.events) ? 'order' : '');
+      if (!q && type !== 'order') return null;
+      if (type === 'tf') {
+        const answer = x.answer === true || x.answer === 'true' ? true : x.answer === false || x.answer === 'false' ? false : null;
+        return answer === null ? null : { type: 'tf', kind, q, answer, explain };
+      }
+      if (type === 'order') {
+        const events = (Array.isArray(x.events) ? x.events : []).map((e) => txt(e, 140)).filter(Boolean);
+        if (events.length !== 4 || new Set(events).size !== 4) return null;
+        return { type: 'order', kind, q: q || 'Put these moments in order', events, shown: shuffleIdx(4), explain };
+      }
+      const options = (Array.isArray(x.options) ? x.options : []).map((o) => txt(o, 120)).filter(Boolean);
       const answer = Number(x.answer);
-      if (!x.q || options.length !== 4 || !(answer >= 0 && answer < 4) || new Set(options).size !== 4) return null;
+      if (options.length !== 4 || !(answer >= 0 && answer < 4) || new Set(options).size !== 4) return null;
       const order = shuffleIdx(4);
-      return {
-        kind: x.kind === 'beyond' ? 'beyond' : 'plot',
-        q: String(x.q).trim().slice(0, 300),
-        options: order.map((i) => options[i]),
-        answer: order.indexOf(answer),
-        explain: String(x.explain || '').trim().slice(0, 300),
-      };
+      return { type: 'mc', kind, q, options: order.map((i) => options[i]), answer: order.indexOf(answer), explain };
     })
     .filter(Boolean)
-    .slice(0, 12);
+    .slice(0, 14);
   if (questions.length < 5) throw new Error('The quiz came back incomplete. Try regenerating.');
   let deepCut = null;
   if (j.deepCut?.q && Array.isArray(j.deepCut.answers)) {
     const answers = [...new Set(j.deepCut.answers.map((a) => String(a).trim()).filter((a) => a && a.length <= 80))].slice(0, 60);
-    if (answers.length >= 3) deepCut = { q: String(j.deepCut.q).trim().slice(0, 300), answers, explain: String(j.deepCut.explain || '').trim().slice(0, 300) };
+    if (answers.length >= 3) deepCut = { q: txt(j.deepCut.q, 300), answers, explain: txt(j.deepCut.explain, 300) };
   }
   return { questions, deepCut };
+}
+
+// "Who played who": built straight from TMDB's cast list and photos, no AI involved.
+export function castQuestion(facts) {
+  const cast = (facts.cast || []).filter((c) => c.character && c.profile && !/^(himself|herself|themselves|self)$/i.test(c.character)).slice(0, 8);
+  if (cast.length < 4) return null;
+  const target = cast[Math.floor(Math.random() * Math.min(4, cast.length))];
+  const others = cast.filter((c) => c.id !== target.id).sort(() => Math.random() - 0.5).slice(0, 3);
+  const opts = [target, ...others].sort(() => Math.random() - 0.5);
+  return {
+    type: 'cast', kind: 'beyond',
+    q: `Who played ${target.character.split('/')[0].trim()}?`,
+    options: opts.map((c) => c.name),
+    images: opts.map((c) => c.profile),
+    answer: opts.indexOf(target),
+    explain: `${target.name} played ${target.character}.`,
+  };
 }
 
 export async function generateQuiz(movie, pastedPlot) {
@@ -220,6 +251,12 @@ export async function generateQuiz(movie, pastedPlot) {
   }
   const { text, model } = await callGemini(buildPrompt(facts, source.plot));
   const quiz = cleanQuiz(text);
+  const cast = castQuestion(facts);
+  if (cast) {
+    // slot it in before the "beyond the film" questions
+    const at = quiz.questions.findIndex((q) => q.kind === 'beyond');
+    quiz.questions.splice(at < 0 ? quiz.questions.length : at, 0, cast);
+  }
   return {
     ...quiz,
     source: { kind: source.kind, title: source.title, url: source.url, words },

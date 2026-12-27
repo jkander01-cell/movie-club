@@ -84,7 +84,7 @@ async function load(fillSettings) {
   $('#picks').innerHTML = state.picks.length
     ? state.picks.map((p) => `<div class="pick-edit">
         <div class="row">${posterImg(p)}
-          <div class="grow"><div class="t">${esc(label(p))}</div><small>${esc(p.by)}'s pick${p.options?.length > 1 ? ` · ${p.votes}/${p.totalVotes} votes` : ''}</small>
+          <div class="grow"><div class="t">${esc(label(p))}</div><small>${esc(p.by)}'s pick${p.options?.length > 1 ? `, ${p.votes}/${p.totalVotes} votes` : ''}</small>
           <small>${p.date ? `Watch date: <b>${esc(new Date(p.date).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))}</b>${p.date > state.now ? ' (upcoming)' : ''}` : 'No watch date'}</small></div>
           <button class="small ghost" data-del="${p.at}">Delete</button></div>
         <div class="inline">
@@ -171,7 +171,7 @@ $('#finalize').addEventListener('click', () => run(async () => {
   if (!confirm('Close voting now and lock in the leader?')) return;
   const { pick } = await admin('finalize');
   $('#result').innerHTML = `<div class="pick" style="margin-top:14px">${posterImg(pick, 'poster big', 'w342')}<div>
-    <div class="title">${esc(pick.title)}</div><div class="note">${esc(pick.by)}'s pick · ${pick.votes}/${pick.totalVotes} votes${pick.tie ? ' · tie broken at random' : ''}</div>${pick.date ? `<div class="when">📅 ${esc(new Date(pick.date).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))}</div>` : ''}</div></div>`;
+    <div class="title">${esc(pick.title)}</div><div class="note">${esc(pick.by)}'s pick, ${pick.votes}/${pick.totalVotes} votes${pick.tie ? ', tie broken at random' : ''}</div>${pick.date ? `<div class="when">📅 ${esc(new Date(pick.date).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))}</div>` : ''}</div></div>`;
   const msg = announcement(pick);
   $('#sms').href = 'sms:?&body=' + encodeURIComponent(msg);
   $('#mail').href = 'mailto:?subject=' + encodeURIComponent('Movie club pick: ' + pick.title) + '&body=' + encodeURIComponent(msg);
@@ -199,7 +199,7 @@ function quizBlock(p, movie) {
   const q = state.quizzes?.[qk];
   const played = (q?.board || []).filter((b) => b.done).length;
   const status = !q ? 'Not written yet. It writes itself the first time someone opens it after the watch date.'
-    : q.status === 'live' ? `Live · ${q.total} questions · ${played} played`
+    : q.status === 'live' ? `Live, ${q.total} questions, ${played} played`
     : q.status === 'needsPlot' ? 'Needs a plot summary (Wikipedia didn\'t have enough). Paste one below.'
     : q.status === 'error' ? 'Last attempt failed. Try "Write quiz now".' : q.status;
   const ed = quizEdit[qk];
@@ -220,13 +220,26 @@ function quizBlock(p, movie) {
 }
 
 function quizEditor(at, quiz) {
-  return `<div class="q-editor">${quiz.questions.map((q, i) => `<div class="q-edit" data-qi="${i}">
-      <div class="note">${i + 1}. ${q.kind === 'beyond' ? 'Beyond the film' : 'Plot'} · tick the right answer</div>
+  const typeName = { mc: 'Multiple choice', tf: 'True or false', order: 'Scene order (enter in the right order)', cast: 'Casting call (from TMDB)' };
+  return `<div class="q-editor">${quiz.questions.map((q, i) => {
+    const type = q.type || 'mc';
+    let body = '';
+    if (type === 'tf') {
+      body = `<div class="inline"><label style="margin:0"><input type="radio" name="qa-${at}-${i}" value="1" ${q.answer ? 'checked' : ''} style="width:auto"> True</label>
+        <label style="margin:0"><input type="radio" name="qa-${at}-${i}" value="0" ${!q.answer ? 'checked' : ''} style="width:auto"> False</label></div>`;
+    } else if (type === 'order') {
+      body = q.events.map((e) => `<input class="qe-e" value="${esc(e)}">`).join('');
+    } else {
+      body = q.options.map((o, j) => `<div class="inline"><input type="radio" name="qa-${at}-${i}" value="${j}" ${q.answer === j ? 'checked' : ''} style="width:auto"><input class="qe-o" value="${esc(o)}" ${type === 'cast' ? 'readonly' : ''}></div>`).join('');
+    }
+    return `<div class="q-edit" data-qi="${i}" data-type="${type}">
+      <div class="note">${i + 1}. ${typeName[type] || type}, ${q.kind === 'beyond' ? 'beyond the film' : 'plot'}${type === 'mc' || type === 'cast' ? ', tick the right answer' : ''}</div>
       <input class="qe-q" value="${esc(q.q)}">
-      ${q.options.map((o, j) => `<div class="inline"><input type="radio" name="qa-${at}-${i}" value="${j}" ${q.answer === j ? 'checked' : ''} style="width:auto"><input class="qe-o" value="${esc(o)}"></div>`).join('')}
+      ${body}
       <input class="qe-x" value="${esc(q.explain || '')}" placeholder="Explanation (optional)">
       <button class="small ghost" data-qdel="${i}">Remove question</button>
-    </div>`).join('')}
+    </div>`;
+  }).join('')}
     ${quiz.deepCut ? `<div class="q-edit"><div class="note">Deep cut (open answer)</div>
       <input class="qe-dq" value="${esc(quiz.deepCut.q)}">
       <label class="note">Accepted answers, one per line</label>
@@ -240,16 +253,18 @@ function readEditor(at) {
   const quiz = quizEdit[at];
   const questions = [...box.querySelectorAll('[data-qi]')].map((el) => {
     const i = +el.dataset.qi;
+    const orig = quiz.questions[i];
+    const type = el.dataset.type;
     const checked = el.querySelector('input[type=radio]:checked');
-    return { kind: quiz.questions[i].kind, q: el.querySelector('.qe-q').value, options: [...el.querySelectorAll('.qe-o')].map((x) => x.value),
-      answer: checked ? +checked.value : 0, explain: el.querySelector('.qe-x').value };
+    const base = { ...orig, q: el.querySelector('.qe-q').value, explain: el.querySelector('.qe-x').value };
+    if (type === 'tf') return { ...base, answer: checked ? checked.value === '1' : orig.answer };
+    if (type === 'order') return { ...base, events: [...el.querySelectorAll('.qe-e')].map((x) => x.value) };
+    return { ...base, options: [...el.querySelectorAll('.qe-o')].map((x) => x.value), answer: checked ? +checked.value : orig.answer };
   });
   const dq = box.querySelector('.qe-dq');
   const deepCut = dq ? { q: dq.value, answers: box.querySelector('.qe-da').value.split('\n').map((x) => x.trim()).filter(Boolean), explain: quiz.deepCut?.explain || '' } : null;
   return { questions, deepCut };
 }
-
-const qargs = (qk) => { const [at, movieId] = String(qk).split(':'); return movieId ? { at: Number(at), movieId: Number(movieId) } : { at: Number(at) }; };
 
 function wireQuizBlocks() {
   const qmsg = (at, t) => { const m = document.querySelector(`[data-qmsg="${at}"]`); if (m) m.textContent = t; };

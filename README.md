@@ -1,5 +1,7 @@
 # our cool ass movie club
 
+The look: a film society program sheet. Kodak yellow masthead, black ink on white, film titles in italic serif (Archivo + Instrument Serif from Google Fonts).
+
 A movie club for people who want to watch more movies with friends.
 Lives at **majordudemedia.com**.
 
@@ -19,7 +21,7 @@ Lives at **majordudemedia.com**.
 - After the watch date, everyone gets a "How was it?" card: half-star rating, pace, ending, how it felt, rewatch, and a one-line hot take, or "I didn't watch it". Other people's answers stay hidden until you answer. Each pick gets a club verdict, and there's a "Log it on Letterboxd" button.
 - A scoreboard shows whose picks the club rates highest, plus a year wrap-up: top rated, most divisive, movies watched, the club's vibe, and how often each person watched.
 - The club's ratings feed back into suggestions: well-rated picks act like watchlist movies, genres that scored badly get pushed down, and if recent picks felt slow it leans livelier.
-- After each movie there's a timed quiz: 8 plot questions and 2 about the director and cast, 20 seconds each, then an open "deep cut" question. Right answers take you deeper (scored in meters), faster answers deeper still, 3 in a row adds a streak bonus, and a deep-cut answer nobody else in the club gave is worth the most. Questions arrive one at a time and are graded on the server, so nobody can peek. Per-movie leaderboard, a copyable score card, and season totals on the scoreboard.
+- After each movie there's a timed quiz scored like a box office run. Rounds: the plot (multiple choice), a lightning round of true/false, putting four scenes in order, "who played this character?" with cast photos, a couple of questions about the director and cast, and questions about how the club rated it ("Who said this?"). Right answers earn box office money, fast answers more, and 3 in a row adds a streak bonus. At the end you can bet part of your total on one open "deep cut" question; an answer nobody else in the club gives is worth the most. You finish with a gross and a verdict, from Straight to streaming up to Best Picture contender. Questions arrive one at a time and are graded on the server, so nobody can peek. Each movie gets a box office chart, a copyable score card, and all-time totals on the scoreboard. Anyone who marked "didn't watch" can't play that quiz.
   - The quiz is written by Google's Gemini (free tier) from the film's Wikipedia plot summary plus TMDB cast and crew data. It writes itself the first time someone opens it after the watch date (about 20 seconds).
   - If Wikipedia doesn't have a plot yet (common for brand-new films), the organizer page says so and you can paste a summary. The organizer can also rewrite a quiz or preview and edit it (with a spoiler warning).
 - "Go see together" lists what's at BAM now and coming soon, read from bam.org/film and each film's page (real screening times, ticket links, price, which BAM cinema), ranked by the club's taste and skipping movies the club already picked. Tap "I'm in" on a screening and everyone sees who's going; plans show at the top with a ticket link and a "Copy invite" button. A few big releases elsewhere are listed too.

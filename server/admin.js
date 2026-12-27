@@ -155,10 +155,24 @@ export default async function handler(req, res) {
         let cleaned;
         try { cleaned = cleanQuiz({ questions: b.questions, deepCut: b.deepCut }); }
         catch (e) { return send(res, 400, { error: e.message }); }
-        // cleanQuiz shuffles options; keep the organizer's order instead
-        cleaned.questions = (b.questions || []).filter((x) => x && x.q && Array.isArray(x.options) && x.options.length === 4)
-          .map((x) => ({ kind: x.kind === 'beyond' ? 'beyond' : 'plot', q: String(x.q).slice(0, 300), options: x.options.map((o) => String(o).slice(0, 120)),
-            answer: Math.max(0, Math.min(3, Number(x.answer) || 0)), explain: String(x.explain || '').slice(0, 300) }));
+        // keep the organizer's order and every question type as edited
+        const t = (v, n) => String(v ?? '').slice(0, n);
+        cleaned.questions = (b.questions || []).map((x) => {
+          const kind = ['beyond', 'friends'].includes(x?.kind) ? x.kind : 'plot';
+          const type = x?.type || 'mc';
+          if (!x || !x.q && type !== 'order') return null;
+          if (type === 'tf') return { type, kind, q: t(x.q, 300), answer: !!x.answer, explain: t(x.explain, 300) };
+          if (type === 'order') {
+            const events = (x.events || []).map((e) => t(e, 140)).filter(Boolean);
+            if (events.length !== 4) return null;
+            const shown = Array.isArray(x.shown) && x.shown.length === 4 ? x.shown : [2, 0, 3, 1];
+            return { type, kind, q: t(x.q || 'Put these moments in order', 300), events, shown, explain: t(x.explain, 300) };
+          }
+          if (!Array.isArray(x.options) || x.options.length !== 4) return null;
+          const out = { type, kind, q: t(x.q, 300), options: x.options.map((o) => t(o, 120)), answer: Math.max(0, Math.min(3, Number(x.answer) || 0)), explain: t(x.explain, 300) };
+          if (type === 'cast' && Array.isArray(x.images)) out.images = x.images.slice(0, 4).map((i) => t(i, 80));
+          return out;
+        }).filter(Boolean);
         const quiz = { ...old, status: 'live', questions: cleaned.questions, deepCut: cleaned.deepCut, editedAt: Date.now() };
         await redis('HSET', K.quizzes, quizKeyOf(b), JSON.stringify(quiz));
         return send(res, 200, { ok: true, quiz });

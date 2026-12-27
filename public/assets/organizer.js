@@ -49,8 +49,21 @@ async function load(fillSettings) {
 
   let s;
   const dl = state.deadline ? `<p class="note">${state.pastDeadline ? 'Voting closed' : 'Voting closes'} ${esc(new Date(state.deadline).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))}.</p>` : '<p class="note">No watch dates set, so there\'s no deadline yet.</p>';
+  const mode = meta.mode || 'vote';
+  $('#modeSel').value = mode;
+  $('#modeNote').textContent = `Random and recommendation months alternate on their own. After this month: ${mode === 'random' ? 'recommendation month' : mode === 'recommend' ? 'random draw' : (meta.altNext === 'recommend' ? 'recommendation month' : 'random draw')}.`;
+    document.querySelectorAll('.vote-only').forEach((x) => x.classList.toggle('hidden', mode !== 'vote'));
+  $('#redraw').classList.toggle('hidden', !(mode === 'random' && round));
   if (!meta.members.length) s = '<p class="note">Add your members above to get started.</p>';
-  else if (!round) s = `<p><b>${esc(state.picker)}</b> hasn't chosen their options yet.</p>`;
+  else if (mode === 'random') {
+    s = round ? `<p>The hat drew <b>${esc(round.options[0].title)}</b> from ${esc(round.drawnFrom)}'s watchlist (drawn by ${esc(round.drawnBy)}).</p>`
+      : '<p>Nothing drawn yet. Anyone can hit "Draw a movie" on the homepage.</p>';
+  } else if (mode === 'recommend') {
+    const recs = state.recs || [], ch = state.recChoices || [];
+    s = `<p>${recs.reduce((t, r) => t + r.movies.length, 0)} recommendations from ${recs.length} ${recs.length === 1 ? 'person' : 'people'}.</p>`
+      + (ch.length ? ch.map((c) => `<div class="note">${esc(c.name)} → ${esc(c.movie.title)} (from ${esc(c.fromName)})</div>`).join('') : '<p class="note">No one has picked a movie to watch yet.</p>')
+      + `<p class="note">Still to pick: ${meta.members.filter((m) => !ch.some((c) => c.name.toLowerCase() === m.toLowerCase())).map(esc).join(', ') || 'nobody'}</p>`;
+  } else if (!round) s = `<p><b>${esc(state.picker)}</b> hasn't chosen their options yet.</p>`;
   else {
     const hasDates = state.dates.length > 0;
     const waiting = meta.members.filter((m) => !(votes.some((v) => v.key === slug(m) && v.choice != null)
@@ -65,7 +78,8 @@ async function load(fillSettings) {
     }).join('') : '') + `<p class="note">${waiting.length ? 'Still waiting on ' + waiting.map(esc).join(', ') : 'Everyone has voted.'}</p>`;
   }
   $('#status').innerHTML = dl + s;
-  $('#finalize').disabled = !round;
+  $('#finalize').disabled = mode === 'recommend' ? !(state.recChoices || []).length : !round;
+  $('#finalize').textContent = mode === 'recommend' ? 'Lock in the month now' : 'Close voting now';
 
   $('#picks').innerHTML = state.picks.length
     ? state.picks.map((p) => `<div class="pick-edit">
@@ -79,7 +93,7 @@ async function load(fillSettings) {
         </div>
         ${!p.date || p.date > state.now ? `<button class="small" data-watched="${p.at}">We already watched it</button>` : ''}
         <span class="note" data-msg="${p.at}"></span>
-        ${quizBlock(p)}
+        ${p.mode === 'recommend' ? (p.assignments || []).map((a) => quizBlock(p, a.movie)).join('') : quizBlock(p)}
       </div>`).join('')
     : '<div class="note">No picks yet.</div>';
   const msg = (at, t) => { const m = document.querySelector(`[data-msg="${at}"]`); if (m) m.textContent = t; };
@@ -108,6 +122,18 @@ async function load(fillSettings) {
     setDate(at, date);
   }));
 }
+
+$('#modeSel').addEventListener('change', (e) => run(async () => {
+  const labels = { random: 'a random draw', recommend: 'a recommendation month', vote: "picker's choice" };
+  if (state.round && !confirm(`Switch this month to ${labels[e.target.value]}? What's been picked or voted on so far this month is cleared.`)) {
+    e.target.value = state.meta.mode; return;
+  }
+  await admin('setMode', { mode: e.target.value });
+}));
+$('#redraw').addEventListener('click', () => run(async () => {
+  if (!confirm('Put the drawn movie back so someone can draw again?')) return;
+  await admin('redraw');
+}));
 
 const run = async (fn) => {
   $('#monthErr').textContent = '';
@@ -168,27 +194,28 @@ $('#eraseAll').addEventListener('click', () => run(async () => {
 const quizOpen = new Set();
 const quizEdit = {};   // pick at -> quiz being edited
 
-function quizBlock(p) {
-  const q = state.quizzes?.[p.at];
+function quizBlock(p, movie) {
+  const qk = movie ? `${qk}:${movie.id}` : String(p.at);
+  const q = state.quizzes?.[qk];
   const played = (q?.board || []).filter((b) => b.done).length;
   const status = !q ? 'Not written yet. It writes itself the first time someone opens it after the watch date.'
     : q.status === 'live' ? `Live · ${q.total} questions · ${played} played`
     : q.status === 'needsPlot' ? 'Needs a plot summary (Wikipedia didn\'t have enough). Paste one below.'
     : q.status === 'error' ? 'Last attempt failed. Try "Write quiz now".' : q.status;
-  const ed = quizEdit[p.at];
-  return `<details class="lb quiz-admin" data-quiz="${p.at}" ${quizOpen.has(String(p.at)) ? 'open' : ''}>
-    <summary><span class="who">Quiz</span><span class="note">${esc(status)}</span></summary>
+  const ed = quizEdit[qk];
+  return `<details class="lb quiz-admin" data-quiz="${qk}" ${quizOpen.has(qk) ? 'open' : ''}>
+    <summary><span class="who">Quiz${movie ? `: ${esc(movie.title)}` : ''}</span><span class="note">${esc(status)}</span></summary>
     <div class="lb-body">
-      <button class="small" data-qgen="${p.at}">${q?.status === 'live' ? 'Rewrite quiz' : 'Write quiz now'}</button>
+      <button class="small" data-qgen="${qk}">${q?.status === 'live' ? 'Rewrite quiz' : 'Write quiz now'}</button>
       <label>Paste a plot summary <span class="note">(only if Wikipedia's is missing or thin; 150+ words)</span></label>
-      <textarea rows="4" data-qplot="${p.at}" placeholder="What happens in the movie, start to finish…"></textarea>
-      <button class="small ghost" data-qgenplot="${p.at}">Write quiz from this summary</button>
+      <textarea rows="4" data-qplot="${qk}" placeholder="What happens in the movie, start to finish…"></textarea>
+      <button class="small ghost" data-qgenplot="${qk}">Write quiz from this summary</button>
       ${q?.status === 'live' ? `<div style="margin-top:10px">
-        ${ed ? '' : `<button class="small ghost" data-qpreview="${p.at}">Preview &amp; edit (spoilers! shows the answers)</button>`}
-        ${played ? `<button class="small ghost" data-qreset="${p.at}">Clear everyone's results</button>` : ''}
+        ${ed ? '' : `<button class="small ghost" data-qpreview="${qk}">Preview &amp; edit (spoilers! shows the answers)</button>`}
+        ${played ? `<button class="small ghost" data-qreset="${qk}">Clear everyone's results</button>` : ''}
       </div>` : ''}
       ${ed ? quizEditor(p.at, ed) : ''}
-      <div class="note" data-qmsg="${p.at}"></div>
+      <div class="note" data-qmsg="${qk}"></div>
     </div></details>`;
 }
 
@@ -222,6 +249,8 @@ function readEditor(at) {
   return { questions, deepCut };
 }
 
+const qargs = (qk) => { const [at, movieId] = String(qk).split(':'); return movieId ? { at: Number(at), movieId: Number(movieId) } : { at: Number(at) }; };
+
 function wireQuizBlocks() {
   const qmsg = (at, t) => { const m = document.querySelector(`[data-qmsg="${at}"]`); if (m) m.textContent = t; };
   document.querySelectorAll('[data-quiz]').forEach((d) => d.addEventListener('toggle', () => {
@@ -233,52 +262,52 @@ function wireQuizBlocks() {
     if (played && !confirm(`${played} ${played === 1 ? 'person has' : 'people have'} already played. Rewriting clears their results. Continue?`)) return;
     qmsg(at, 'Writing the quiz… about 20 seconds.');
     try {
-      const r = await admin('quizGenerate', { at, plot });
-      if (played) await admin('quizResetPlays', { at });
+      const r = await admin('quizGenerate', { ...qargs(at), plot });
+      if (played) await admin('quizResetPlays', { ...qargs(at) });
       delete quizEdit[at];
       await load();
       qmsg(at, r.ok ? 'Done. The quiz is live.' : (r.quiz?.message || 'That didn\'t work.'));
     } catch (e) { qmsg(at, e.message); }
   };
-  document.querySelectorAll('[data-qgen]').forEach((b) => b.addEventListener('click', () => gen(+b.dataset.qgen, '')));
+  document.querySelectorAll('[data-qgen]').forEach((b) => b.addEventListener('click', () => gen(b.dataset.qgen, '')));
   document.querySelectorAll('[data-qgenplot]').forEach((b) => b.addEventListener('click', () => {
-    const at = +b.dataset.qgenplot;
+    const at = b.dataset.qgenplot;
     const plot = document.querySelector(`[data-qplot="${at}"]`).value;
     if (plot.trim().split(/\s+/).length < 150) { qmsg(at, 'Paste at least 150 words so there is enough to ask about.'); return; }
     gen(at, plot);
   }));
   document.querySelectorAll('[data-qpreview]').forEach((b) => b.addEventListener('click', async () => {
-    const at = +b.dataset.qpreview;
+    const at = b.dataset.qpreview;
     if (!confirm('This shows every question and answer. If you are playing too, you will spoil it for yourself. Show anyway?')) return;
-    const r = await admin('quizGet', { at });
+    const r = await admin('quizGet', { ...qargs(at) });
     quizEdit[at] = r.quiz;
     load();
   }));
   document.querySelectorAll('[data-qdel]').forEach((b) => b.addEventListener('click', () => {
-    const at = +b.closest('[data-quiz]').dataset.quiz;
+    const at = b.closest('[data-quiz]').dataset.quiz;
     const cur = readEditor(at);
     cur.questions.splice(+b.dataset.qdel, 1);
     quizEdit[at] = { ...quizEdit[at], ...cur };
     load();
   }));
   document.querySelectorAll('[data-qsave]').forEach((b) => b.addEventListener('click', async () => {
-    const at = +b.dataset.qsave;
+    const at = b.dataset.qsave;
     const q = state.quizzes?.[at];
     const played = (q?.board || []).filter((x) => x.done).length;
     if (played && !confirm(`Saving changes clears the results of the ${played} ${played === 1 ? 'person' : 'people'} who already played. Continue?`)) return;
     try {
-      await admin('quizSave', { at, ...readEditor(at) });
-      if (played) await admin('quizResetPlays', { at });
+      await admin('quizSave', { ...qargs(at), ...readEditor(at) });
+      if (played) await admin('quizResetPlays', { ...qargs(at) });
       delete quizEdit[at];
       await load();
       qmsg(at, 'Saved.');
     } catch (e) { qmsg(at, e.message); }
   }));
-  document.querySelectorAll('[data-qcancel]').forEach((b) => b.addEventListener('click', () => { delete quizEdit[+b.dataset.qcancel]; load(); }));
+  document.querySelectorAll('[data-qcancel]').forEach((b) => b.addEventListener('click', () => { delete quizEdit[b.dataset.qcancel]; load(); }));
   document.querySelectorAll('[data-qreset]').forEach((b) => b.addEventListener('click', async () => {
-    const at = +b.dataset.qreset;
+    const at = b.dataset.qreset;
     if (!confirm('Clear everyone\'s quiz results for this movie so they can play again?')) return;
-    await admin('quizResetPlays', { at });
+    await admin('quizResetPlays', { ...qargs(at) });
     load();
   }));
 }

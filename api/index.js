@@ -13,8 +13,9 @@ import watchlist from '../server/watchlist.js';
 import review from '../server/review.js';
 import theaters from '../server/theaters.js';
 import quiz from '../server/quiz.js';
+import month from '../server/month.js';
 
-const routes = { state, search, options, vote, admin, movie, ideas, letterboxd, watchlist, review, theaters, quiz };
+const routes = { state, search, options, vote, admin, movie, ideas, letterboxd, watchlist, review, theaters, quiz, month };
 
 export default async function handler(req, res) {
   const name = String(req.query.route || '').split('/')[0];

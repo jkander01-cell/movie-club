@@ -4,6 +4,10 @@ A movie club for people who want to watch more movies with friends.
 Lives at **majordudemedia.com**.
 
 - Each month it's one person's turn. They choose 1 to 3 movies (TMDB search with posters).
+- Three ways to choose a month's movie. Random draw and recommendation months alternate on their own; the organizer can switch any month to picker's choice, and the alternation picks back up after.
+  - **Random draw:** everyone's watchlists go into the hat. The draw picks a person at random, then one of their movies, so long watchlists don't drown out short ones. Anyone can hit "Draw a movie" once; the drawn movie comes off that watchlist. The organizer can put it back for a redraw.
+  - **Recommendation month:** everyone recommends up to 3 movies they love (with a why), then picks one of someone else's to watch. Each person rates and quizzes their own movie, and a "Best recommenders" board tracks whose recs land. Unchosen recommendations carry over.
+  - **Picker's choice:** the person whose turn it is offers 1 to 3 movies and everyone votes.
 - One movie a month. The organizer sets up to 3 watch dates for the month; the organizer page suggests weekend evenings (skipping big holidays) and can pick 3 automatically.
 - Everyone votes on the movie and marks every date that works. The date with the most votes wins (ties go to the earliest).
 - Voting closes when everyone has voted, or at 11:59 PM seven days before the first proposed date, whichever comes first. The deadline is checked whenever someone opens the site, so it closes on the next visit after the deadline. Ties are broken at random. The latest pick shows the date with an "Add to calendar" link.
@@ -41,6 +45,7 @@ server/              the handlers (not functions themselves)
   ideas.js           GET/POST /api/ideas   streaming services list / movie ideas for the picker
   letterboxd.js      GET/POST /api/letterboxd  save a username / read someone's recent diary
   review.js          POST /api/review      ratings and answers after a movie
+  month.js           POST /api/month       random draw, recommend, choose a recommendation
   quiz.js            POST /api/quiz        the quiz game: status, next question, answer, deep cut
   quizgen.js         (helper)              writes a quiz from Wikipedia + TMDB with Gemini
   theaters.js        GET/POST /api/theaters  BAM films + screenings / "I'm in" for a screening

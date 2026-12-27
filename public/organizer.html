@@ -55,13 +55,21 @@
 
     <section class="card">
       <h2>This month</h2>
+      <label for="modeSel">How this month's movie is chosen</label>
+      <select id="modeSel">
+        <option value="random">🎲 Random draw from everyone's watchlists</option>
+        <option value="recommend">💌 Recommendation month (everyone watches something different)</option>
+        <option value="vote">🗳️ Picker's choice (one person offers 1-3, everyone votes)</option>
+      </select>
+      <p class="note" id="modeNote"></p>
       <div id="status"></div>
-      <label for="turnSel">Whose turn is it?</label>
-      <select id="turnSel"></select>
+      <button class="ghost small hidden" id="redraw">Put the drawn movie back (draw again)</button>
+      <label for="turnSel" class="vote-only">Whose turn is it? <span class="note">(picker's choice months)</span></label>
+      <select id="turnSel" class="vote-only"></select>
       <div>
         <button id="finalize">Close voting now</button>
-        <button class="ghost" id="skip">Skip to next person</button>
-        <button class="ghost" id="resetRound">Clear options & votes</button>
+        <button class="ghost vote-only" id="skip">Skip to next person</button>
+        <button class="ghost vote-only" id="resetRound">Clear options & votes</button>
       </div>
       <div id="result"></div>
       <div id="announce" class="hidden">

@@ -10,6 +10,7 @@ export default async function handler(req, res) {
     const b = body(req);
     const name = cleanName(b.name);
     const meta = parseMeta(await redis('GET', K.meta));
+    if (meta.mode !== 'vote') return send(res, 400, { error: "This month isn't a picker month." });
     const turn = picker(meta);
     if (!turn) return send(res, 400, { error: "The organizer hasn't set up the turn order yet." });
     if (slug(name) !== slug(turn)) return send(res, 403, { error: `It's ${turn}'s turn to pick this month.` });

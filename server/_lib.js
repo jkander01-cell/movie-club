@@ -12,6 +12,8 @@ export const K = {
   dates: 'mc:dates',   // string: JSON { dates: ['YYYY-MM-DDTHH:MM' in the club's time zone], setAt } — set by the organizer
   dateVotes: 'mc:datevotes', // hash: voter slug -> JSON { name, dates: [indexes that work], at }
   lock: 'mc:lock',     // short-lived lock so voting can't be closed twice at once
+  recs: 'mc:recs',     // hash: member slug -> JSON { name, movies: [{ ...movie, why }] } (recommendation months)
+  recChoices: 'mc:recchoices', // hash: member slug -> JSON { name, movie, fromKey, fromName, why, at }
   reviews: 'mc:reviews', // hash: '<pick at>|<member slug>' -> JSON { name, watched, stars, pace, ending, feel: [], rewatch, take, at }
   quizzes: 'mc:quizzes',   // hash: pick at -> JSON quiz { status, questions, deepCut, source, model }
   quizPlays: 'mc:quizplays', // hash: '<pick at>|<member slug>' -> JSON play { answers, deep, done, ... }
@@ -65,11 +67,26 @@ export function hashEntries(flat) {
   return out;
 }
 
+// How each month's movie is chosen:
+//   random     the site draws from everyone's watchlists (a random person, then a random movie of theirs)
+//   recommend  everyone recommends movies they love; each person picks one of someone else's to watch
+//   vote       the person whose turn it is offers 1 to 3 movies and everyone votes
+// Random and recommend alternate on their own; the organizer can switch any month to vote.
+export const MODES = ['random', 'recommend', 'vote'];
+export function advanceMode(meta, closed) {
+  if (closed === 'random') meta.mode = 'recommend';
+  else if (closed === 'recommend') meta.mode = 'random';
+  else meta.mode = meta.altNext || 'random';
+  meta.altNext = meta.mode === 'random' ? 'recommend' : 'random';
+}
+
 export function parseMeta(raw) {
   let m = {};
   try { m = raw ? JSON.parse(raw) : {}; } catch { m = {}; }
-  const meta = { theme: '', members: [], turn: 0, ...m };
+  const meta = { theme: '', members: [], turn: 0, mode: 'random', altNext: 'recommend', ...m };
   if (!Array.isArray(meta.members)) meta.members = [];
+  if (!MODES.includes(meta.mode)) meta.mode = 'random';
+  if (!['random', 'recommend'].includes(meta.altNext)) meta.altNext = meta.mode === 'recommend' ? 'random' : 'recommend';
   meta.turn = meta.members.length ? ((Number(meta.turn) || 0) % meta.members.length + meta.members.length) % meta.members.length : 0;
   return meta;
 }
@@ -128,14 +145,34 @@ export function deadlineFor(dates) {
 export const pastDeadline = (dates) => { const dl = deadlineFor(dates); return !!dl && nowLocal() > dl; };
 
 // Has everyone in the club voted on the movie, and on the dates if there are any?
-export function everyoneVoted(meta, votes, dateVotes, dates) {
+export function everyoneVoted(meta, votes, dateVotes, dates, extra = {}) {
   if (!meta.members.length) return false;
+  if (meta.mode === 'random' && !extra.round) return false;
   return meta.members.every((m) => {
     const k = slug(m);
-    const v = votes.get(k);
-    if (!v || v.choice == null) return false;
+    if (meta.mode === 'vote') { const v = votes.get(k); if (!v || v.choice == null) return false; }
+    if (meta.mode === 'recommend' && !(extra.choices && extra.choices.has(k))) return false;
     return !dates.length || dateVotes.has(k);
   });
+}
+
+// Is there something to close at the deadline?
+export function cycleHasContent(meta, round, choicesCount) {
+  if (meta.mode === 'recommend') return choicesCount > 0;
+  return !!round;
+}
+
+// Read everything needed to decide whether the month can close, and close it if so.
+export async function closeIfDone() {
+  const [metaRaw, roundRaw, votesFlat, datesRaw, dvFlat, chFlat] = await pipeline([
+    ['GET', K.meta], ['GET', K.round], ['HGETALL', K.votes], ['GET', K.dates], ['HGETALL', K.dateVotes], ['HGETALL', K.recChoices],
+  ]);
+  const meta = parseMeta(metaRaw);
+  const round = parseRound(roundRaw);
+  const dates = parseDates(datesRaw);
+  const choices = new Map(hashEntries(chFlat));
+  if (everyoneVoted(meta, new Map(hashEntries(votesFlat)), new Map(hashEntries(dvFlat)), dates, { round, choices })) return finalize();
+  return null;
 }
 
 // Close voting: record the winner, pass the turn to the next person, clear the round.
@@ -156,26 +193,64 @@ async function doFinalize() {
   ]);
   const meta = parseMeta(metaRaw);
   const round = parseRound(roundRaw);
-  if (!round || !round.options.length) throw new Error('There are no options to vote on yet.');
-  const votes = hashEntries(votesFlat);
   const dates = parseDates(datesRaw);
-  const { counts, winner, tie } = tally(round, votes);
   const dt = tallyDates(dates, hashEntries(dateVotesFlat));
-  const pick = {
+  const when = {
+    date: dt.winner >= 0 ? dates[dt.winner] : '',
+    dateVotes: dt.winner >= 0 ? dt.counts[dt.winner] : 0,
+    dates: dates.map((d, i) => ({ date: d, votes: dt.counts[i] })),
+  };
+  const closed = meta.mode;
+  const extra = [];
+  let pick;
+
+  if (closed === 'random') {
+    if (!round || !round.options.length) throw new Error('Nothing has been drawn yet.');
+    const m = round.options[0];
+    pick = { ...m, mode: 'random', by: round.drawnFrom || 'the hat', fromKey: round.drawnFromKey || '', drawnBy: round.drawnBy || '',
+      theme: meta.theme || '', ...when, at: Date.now() };
+    // it's no longer a "want to see": take it off that person's watchlist
+    if (round.drawnFromKey) {
+      const raw = await redis('HGET', K.watch, round.drawnFromKey);
+      try {
+        const w = JSON.parse(raw);
+        w.movies = (w.movies || []).filter((x) => (m.id ? x.id !== m.id : x.title !== m.title));
+        extra.push(w.movies.length ? ['HSET', K.watch, round.drawnFromKey, JSON.stringify(w)] : ['HDEL', K.watch, round.drawnFromKey]);
+      } catch { /* no watchlist */ }
+    }
+  } else if (closed === 'recommend') {
+    const choices = hashEntries(await redis('HGETALL', K.recChoices));
+    if (!choices.length) throw new Error('No one has chosen a recommendation yet.');
+    const assignments = choices.map(([key, c]) => ({ key, name: c.name, movie: c.movie, fromKey: c.fromKey, fromName: c.fromName, why: c.why || '' }));
+    pick = { mode: 'recommend', title: 'Recommendation month', by: 'everyone', assignments, theme: meta.theme || '', ...when, at: Date.now() };
+    // chosen recommendations are used up; the rest carry over to the next recommendation month
+    const recs = hashEntries(await redis('HGETALL', K.recs));
+    for (const [rk, rv] of recs) {
+      const left = (rv.movies || []).filter((mv) => !assignments.some((a) => a.fromKey === rk && (a.movie.id ? a.movie.id === mv.id : a.movie.title === mv.title)));
+      extra.push(left.length ? ['HSET', K.recs, rk, JSON.stringify({ ...rv, movies: left })] : ['HDEL', K.recs, rk]);
+    }
+    extra.push(['DEL', K.recChoices]);
+  } else {
+    if (!round || !round.options.length) throw new Error('There are no options to vote on yet.');
+    const votes = hashEntries(votesFlat);
+    const { counts, winner, tie } = tally(round, votes);
+    pick = {
+      mode: 'vote',
     ...round.options[winner],
     by: round.picker,
     theme: meta.theme || '',
     votes: counts[winner],
     totalVotes: votes.filter(([, v]) => v.choice != null).length,
-    date: dt.winner >= 0 ? dates[dt.winner] : '',
-    dateVotes: dt.winner >= 0 ? dt.counts[dt.winner] : 0,
-    dates: dates.map((d, i) => ({ date: d, votes: dt.counts[i] })),
+    ...when,
     options: round.options.map((o, i) => ({ title: o.title, year: o.year, why: o.why || '', votes: counts[i] })),
     tie,
     at: Date.now(),
-  };
-  if (meta.members.length) meta.turn = (meta.turn + 1) % meta.members.length;
+    };
+    if (meta.members.length) meta.turn = (meta.turn + 1) % meta.members.length;
+  }
+  advanceMode(meta, closed);
   await pipeline([
+    ...extra,
     ['LPUSH', K.picks, JSON.stringify(pick)],
     ['SET', K.meta, JSON.stringify(meta)],
     ['DEL', K.round],

@@ -2,7 +2,7 @@
 // Also closes voting if the deadline has passed (there's no scheduler, so the next visit does it).
 import { leaderboard } from './quiz.js';
 import {
-  K, pipeline, hashEntries, parseMeta, parseRound, parseDates, picker, deadlineFor, pastDeadline, finalize,
+  K, pipeline, hashEntries, parseMeta, parseRound, parseDates, picker, deadlineFor, pastDeadline, finalize, cycleHasContent,
   nowLocal, send, fail,
 } from './_lib.js';
 
@@ -19,6 +19,8 @@ const READ = [
   ['HGETALL', K.outings],
   ['HGETALL', K.quizzes],
   ['HGETALL', K.quizPlays],
+  ['HGETALL', K.recs],
+  ['HGETALL', K.recChoices],
 ];
 
 export default async function handler(req, res) {
@@ -26,11 +28,13 @@ export default async function handler(req, res) {
   try {
     let data = await pipeline(READ);
     let closedByDeadline = false;
-    if (parseRound(data[1]) && pastDeadline(parseDates(data[6]))) {
+    const m0 = parseMeta(data[0]);
+    const choicesCount = (data[13] || []).length / 2;
+    if (cycleHasContent(m0, parseRound(data[1]), choicesCount) && pastDeadline(parseDates(data[6]))) {
       if (await finalize()) closedByDeadline = true;
       data = await pipeline(READ);
     }
-    const [metaRaw, roundRaw, votesFlat, picks, watch, lbFlat, datesRaw, dateVotesFlat, reviewsFlat, outingsFlat, quizzesFlat, playsFlat] = data;
+    const [metaRaw, roundRaw, votesFlat, picks, watch, lbFlat, datesRaw, dateVotesFlat, reviewsFlat, outingsFlat, quizzesFlat, playsFlat, recsFlat, choicesFlat] = data;
     // quiz scores only (no questions or answers)
     const plays = hashEntries(playsFlat).map(([k, v]) => ({ pick: k.split('|')[0], key: k.split('|')[1], ...v }));
     const quizzes = {};
@@ -61,6 +65,8 @@ export default async function handler(req, res) {
         .sort((a, b) => a.name.localeCompare(b.name)),
       letterboxd,
       quizzes,
+      recs: hashEntries(recsFlat).map(([key, r]) => ({ key, name: r.name, movies: r.movies || [] })),
+      recChoices: hashEntries(choicesFlat).map(([key, c]) => ({ key, ...c })),
       reviews: hashEntries(reviewsFlat).map(([k, v]) => ({ pick: Number(k.split('|')[0]), key: k.split('|')[1], ...v })),
       outings: hashEntries(outingsFlat).map(([id, o]) => ({ id, ...o })).filter((o) => o.start >= now)
         .sort((a, b) => a.start.localeCompare(b.start)),

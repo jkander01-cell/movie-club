@@ -2,7 +2,7 @@
 // Send either or both. Voting again changes your vote. `dates: []` means none of the dates work.
 // Voting closes on its own when everyone has voted, or at the deadline (7 days before the first date).
 import {
-  K, redis, pipeline, hashEntries, parseMeta, parseRound, parseDates, pastDeadline, everyoneVoted, finalize,
+  K, redis, pipeline, hashEntries, parseMeta, parseRound, parseDates, pastDeadline, closeIfDone,
   body, send, fail, cleanName, slug,
 } from './_lib.js';
 
@@ -25,7 +25,7 @@ export default async function handler(req, res) {
 
     const writes = [];
     if (b.choice !== undefined) {
-      if (!round) return send(res, 400, { error: 'There are no movies to vote on yet.' });
+      if (meta.mode !== 'vote' || !round) return send(res, 400, { error: 'There are no movies to vote on yet.' });
       const choice = Number(b.choice);
       if (!Number.isInteger(choice) || choice < 0 || choice >= round.options.length) {
         return send(res, 400, { error: 'That option does not exist.' });
@@ -41,13 +41,8 @@ export default async function handler(req, res) {
     if (!writes.length) return send(res, 400, { error: 'Nothing to vote on.' });
     await pipeline(writes);
 
-    if (round) {
-      const [v, dv] = await pipeline([['HGETALL', K.votes], ['HGETALL', K.dateVotes]]);
-      if (everyoneVoted(meta, new Map(hashEntries(v)), new Map(hashEntries(dv)), dates)) {
-        const pick = await finalize();
-        if (pick) return send(res, 200, { ok: true, closed: true, pick });
-      }
-    }
+    const pick = await closeIfDone();
+    if (pick) return send(res, 200, { ok: true, closed: true, pick });
     send(res, 200, { ok: true, closed: false });
   } catch (e) { fail(res, e); }
 }

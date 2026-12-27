@@ -5,6 +5,8 @@
 //   setTurn  { index }      jump the turn to someone
 //   skip                    pass the turn without picking a movie
 //   finalize                close voting now and record the winner
+//   setMode { mode }        this month's mode: random | recommend | vote
+//   redraw                  random month: put the drawn movie back and draw again later
 //   setDates { dates }      set up to 3 watch dates for this month (resets date votes)
 //   resetRound              wipe this month's options and votes
 //   eraseAll                wipe picks, votes, ratings, watchlists, Letterboxd links, BAM plans (keeps members)
@@ -14,11 +16,14 @@
 //   quizSave { at, questions, deepCut }  save edits
 //   quizResetPlays { at }   clear everyone's quiz results for a pick
 //   setPickDate { at, date } change when a past pick was (or will be) watched; date '' clears it
-import { ensureQuiz } from './quiz.js';
+import { ensureQuiz, findPick, quizTarget } from './quiz.js';
 import { cleanQuiz } from './quizgen.js';
 import {
   K, redis, pipeline, parseMeta, parseDates, finalize, body, send, fail, passcodeOk, cleanName, slug, nowLocal,
 } from './_lib.js';
+
+// quiz storage key: "<at>" for a club movie, "<at>:<movieId>" for a recommendation-month movie
+const quizKeyOf = (b) => (b.movieId ? `${Number(b.at)}:${Number(b.movieId)}` : String(Number(b.at)));
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') return send(res, 405, { error: 'Use POST' });
@@ -68,6 +73,21 @@ export default async function handler(req, res) {
         await pipeline([['SET', K.meta, JSON.stringify(meta)], ['DEL', K.round], ['DEL', K.votes]]);
         return send(res, 200, { ok: true });
 
+      case 'setMode': {
+        if (!['random', 'recommend', 'vote'].includes(b.mode)) return send(res, 400, { error: 'Unknown mode.' });
+        if (b.mode === meta.mode) return send(res, 200, { ok: true, meta });
+        // the alternation picks back up after a picker month
+        if (b.mode === 'vote') meta.altNext = meta.mode === 'vote' ? meta.altNext : meta.mode;
+        else meta.altNext = b.mode === 'random' ? 'recommend' : 'random';
+        meta.mode = b.mode;
+        await pipeline([['SET', K.meta, JSON.stringify(meta)], ['DEL', K.round], ['DEL', K.votes]]);
+        return send(res, 200, { ok: true, meta });
+      }
+
+      case 'redraw':
+        await pipeline([['DEL', K.round], ['DEL', K.votes]]);
+        return send(res, 200, { ok: true });
+
       case 'finalize': {
         const pick = await finalize();
         if (!pick) return send(res, 409, { error: 'Voting is already being closed. Refresh in a moment.' });
@@ -92,7 +112,7 @@ export default async function handler(req, res) {
         await pipeline([
           ['SET', K.meta, JSON.stringify(meta)],
           ['DEL', K.round], ['DEL', K.votes], ['DEL', K.picks], ['DEL', K.watch], ['DEL', K.letterboxd],
-          ['DEL', K.dates], ['DEL', K.dateVotes], ['DEL', K.reviews], ['DEL', K.outings], ['DEL', K.quizzes], ['DEL', K.quizPlays],
+          ['DEL', K.dates], ['DEL', K.dateVotes], ['DEL', K.reviews], ['DEL', K.outings], ['DEL', K.quizzes], ['DEL', K.quizPlays], ['DEL', K.recs], ['DEL', K.recChoices],
         ]);
         return send(res, 200, { ok: true });
 
@@ -113,22 +133,23 @@ export default async function handler(req, res) {
       }
 
       case 'quizGet': {
-        const raw = await redis('HGET', K.quizzes, String(Number(b.at)));
+        const raw = await redis('HGET', K.quizzes, quizKeyOf(b));
         return send(res, 200, { ok: true, quiz: raw ? JSON.parse(raw) : null });
       }
 
       case 'quizGenerate': {
-        const list = await redis('LRANGE', K.picks, '0', '-1');
-        const pick = (list || []).map((p) => { try { return JSON.parse(p); } catch { return null; } }).find((p) => p && p.at === Number(b.at));
+        const pick = await findPick(Number(b.at));
         if (!pick) return send(res, 404, { error: 'That pick is not in the history.' });
-        const quiz = await ensureQuiz(pick, { force: true, plot: String(b.plot || '') });
+        const target = quizTarget(pick, b.movieId);
+        if (!target) return send(res, 404, { error: 'That movie is not part of this month.' });
+        const quiz = await ensureQuiz(target, { force: true, plot: String(b.plot || '') });
         if (quiz.status === 'generating') return send(res, 409, { error: 'A quiz is already being written. Try again in a minute.' });
-        if (quiz.status === 'live') await redis('HSET', K.quizzes, String(pick.at), JSON.stringify(quiz));
+        if (quiz.status === 'live') await redis('HSET', K.quizzes, target.at, JSON.stringify(quiz));
         return send(res, 200, { ok: quiz.status === 'live', quiz });
       }
 
       case 'quizSave': {
-        const raw = await redis('HGET', K.quizzes, String(Number(b.at)));
+        const raw = await redis('HGET', K.quizzes, quizKeyOf(b));
         if (!raw) return send(res, 404, { error: 'No quiz for that pick yet.' });
         const old = JSON.parse(raw);
         let cleaned;
@@ -139,14 +160,14 @@ export default async function handler(req, res) {
           .map((x) => ({ kind: x.kind === 'beyond' ? 'beyond' : 'plot', q: String(x.q).slice(0, 300), options: x.options.map((o) => String(o).slice(0, 120)),
             answer: Math.max(0, Math.min(3, Number(x.answer) || 0)), explain: String(x.explain || '').slice(0, 300) }));
         const quiz = { ...old, status: 'live', questions: cleaned.questions, deepCut: cleaned.deepCut, editedAt: Date.now() };
-        await redis('HSET', K.quizzes, String(Number(b.at)), JSON.stringify(quiz));
+        await redis('HSET', K.quizzes, quizKeyOf(b), JSON.stringify(quiz));
         return send(res, 200, { ok: true, quiz });
       }
 
       case 'quizResetPlays': {
         const flat = await redis('HGETALL', K.quizPlays);
         const keys = [];
-        for (let i = 0; flat && i < flat.length; i += 2) if (flat[i].startsWith(`${Number(b.at)}|`)) keys.push(flat[i]);
+        for (let i = 0; flat && i < flat.length; i += 2) if (flat[i].startsWith(`${quizKeyOf(b)}|`)) keys.push(flat[i]);
         if (keys.length) await redis('HDEL', K.quizPlays, ...keys);
         return send(res, 200, { ok: true, cleared: keys.length });
       }
@@ -162,7 +183,7 @@ export default async function handler(req, res) {
         return send(res, 400, { error: 'Unknown action.' });
     }
   } catch (e) {
-    if (/no options/i.test(e.message)) return send(res, 400, { error: e.message });
+    if (/no options|Nothing has been drawn|No one has chosen/i.test(e.message)) return send(res, 400, { error: e.message });
     fail(res, e);
   }
 }

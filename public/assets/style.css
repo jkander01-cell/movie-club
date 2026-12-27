@@ -335,3 +335,23 @@ body.no-scroll { overflow: hidden; }
 .q-edit { border: 1px solid var(--line); border-radius: 10px; padding: 8px; margin: 8px 0; background: #fff; }
 .q-edit input { margin: 3px 0; font-size: 14px; padding: 7px 9px; }
 .q-edit .inline { gap: 6px; }
+
+/* modes */
+.mode-badge { display: inline-block; margin: 0 8px 10px 0; padding: 4px 12px; border-radius: 99px; border: 2px solid var(--ink); font-weight: 700; font-size: 14px; background: var(--mustard); }
+.mode-badge.mode-recommend { background: #f7c6d0; }
+.mode-badge.mode-vote { background: var(--blue); }
+.hat { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0 4px; }
+.drawn { display: flex; gap: 14px; align-items: flex-start; margin: 8px 0; }
+.drawn .grow { flex: 1; min-width: 0; }
+.drawn .title { font-family: 'Playfair Display', Georgia, serif; font-size: 28px; line-height: 1.1; margin: 2px 0 4px; }
+.reel { text-align: center; padding: 24px 0; }
+.reel-title { font-family: 'Playfair Display', Georgia, serif; font-size: 28px; min-height: 40px; animation: flick .12s infinite alternate; }
+.rec-opt, .my-choice { display: flex; gap: 10px; align-items: flex-start; padding: 10px 0; border-top: 1px dashed var(--line); }
+.rec-opt .grow, .my-choice .grow { flex: 1; min-width: 0; }
+.rec-opt small { display: block; }
+.rec-opt button { flex: none; margin: 0; }
+.my-choice { border: 2px solid var(--teal); border-radius: 12px; padding: 10px; background: #eefaf6; }
+.rec-verdict { padding: 8px 0; border-top: 1px dashed var(--line); }
+.rec-verdict small { display: block; }
+.rec-poster { display: grid; place-items: center; font-size: 22px; background: #f7c6d0; }
+#recWhy { margin-top: 6px; font-size: 14px; }

@@ -4,6 +4,8 @@
 //   { action: 'next',   name, at }        your current question
 //   { action: 'answer', name, at, i, choice }
 //   { action: 'deep',   name, at, text }  the open "deep cut" question at the end
+// In a recommendation month everyone watched a different movie, so also send movieId.
+// Quizzes are stored under "<at>" for a club movie, or "<at>:<movieId>" for a recommendation-month movie.
 import { K, redis, pipeline, hashEntries, parseMeta, nowLocal, body, send, fail, cleanName, slug } from './_lib.js';
 import { generateQuiz } from './quizgen.js';
 
@@ -80,7 +82,7 @@ export function leaderboard(quiz, plays) {
 }
 
 // ---------- storage ----------
-const playKey = (at, key) => `${at}|${key}`;
+const playKey = (qk, key) => `${qk}|${key}`;
 async function getQuiz(at) {
   const raw = await redis('HGET', K.quizzes, String(at));
   try { return raw ? JSON.parse(raw) : null; } catch { return null; }
@@ -91,7 +93,16 @@ async function getPlays(at) {
 }
 const savePlay = (at, key, play) => redis('HSET', K.quizPlays, playKey(at, key), JSON.stringify(play));
 
-async function findPick(at) {
+// The movie a quiz is about: the club pick itself, or one movie from a recommendation month.
+export function quizTarget(pick, movieId) {
+  if (pick.mode === 'recommend') {
+    const a = (pick.assignments || []).find((x) => String(x.movie?.id) === String(movieId));
+    return a ? { id: a.movie.id, title: a.movie.title, year: a.movie.year, at: `${pick.at}:${a.movie.id}` } : null;
+  }
+  return { id: pick.id, title: pick.title, year: pick.year, at: String(pick.at) };
+}
+
+export async function findPick(at) {
   const list = await redis('LRANGE', K.picks, '0', '-1');
   for (const p of list || []) { try { const x = JSON.parse(p); if (x.at === at) return x; } catch { /* skip */ } }
   return null;
@@ -158,12 +169,15 @@ export default async function handler(req, res) {
     }
     const pick = await findPick(at);
     if (!pick) return send(res, 404, { error: 'That movie is not in the club history.' });
-    if (pick.date && pick.date > nowLocal()) return send(res, 400, { error: "The quiz opens after the watch date." });
+    if (!pick.date || pick.date > nowLocal()) return send(res, 400, { error: "The quiz opens after the watch date." });
+    const target = quizTarget(pick, b.movieId);
+    if (!target) return send(res, 404, { error: 'That movie is not part of this month.' });
+    const qk = target.at;
 
     if (b.action === 'status') {
-      const quiz = await ensureQuiz(pick);
+      const quiz = await ensureQuiz(target);
       if (quiz.status !== 'live') return send(res, 200, { status: quiz.status, message: quiz.message || '' });
-      const plays = await getPlays(at);
+      const plays = await getPlays(qk);
       const mine = plays.find((p) => p.key === key);
       return send(res, 200, {
         status: 'live',
@@ -177,15 +191,15 @@ export default async function handler(req, res) {
       });
     }
 
-    const quiz = await getQuiz(at);
+    const quiz = await getQuiz(qk);
     if (!quiz || quiz.status !== 'live') return send(res, 400, { error: 'The quiz is not ready yet.' });
-    const plays = await getPlays(at);
+    const plays = await getPlays(qk);
     let play = plays.find((p) => p.key === key);
 
     if (b.action === 'next') {
       if (!play) {
         play = { key, name, startedAt: Date.now(), i: 0, servedAt: Date.now(), answers: [], streak: 0, deep: null, done: false };
-        await savePlay(at, key, play);
+        await savePlay(qk, key, play);
       }
       if (play.done) return send(res, 200, { type: 'done' });
       return send(res, 200, publicQuestion(quiz, play));
@@ -207,7 +221,7 @@ export default async function handler(req, res) {
       play.i += 1;
       play.servedAt = Date.now();
       if (play.i >= quiz.questions.length && !quiz.deepCut) { play.done = true; play.finishedAt = Date.now(); }
-      await savePlay(at, key, play);
+      await savePlay(qk, key, play);
       return send(res, 200, { correct, timedOut, answer: q.answer, explain: q.explain, points, streak: play.streak, depth: depthSoFar(play), done: play.done });
     }
 
@@ -219,8 +233,8 @@ export default async function handler(req, res) {
       play.deep = { text, match, ms };
       play.done = true;
       play.finishedAt = Date.now();
-      await savePlay(at, key, play);
-      const all = await getPlays(at);
+      await savePlay(qk, key, play);
+      const all = await getPlays(qk);
       return send(res, 200, { match, valid: !!match, points: deepPoints(match, all), depth: depthSoFar(play) + deepPoints(match, all), done: true });
     }
 

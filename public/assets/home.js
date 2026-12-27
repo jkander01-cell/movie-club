@@ -1158,6 +1158,13 @@ async function renderQuizCard() {
   const info = quizInfo[quizKey(p)];
   if (!info) {
     el.innerHTML = `<h2>Movie quiz</h2><p class="note">Loading…</p>`;
+    // the first person to open it waits while the quiz gets written
+    setTimeout(() => {
+      if (!quizInfo[quizKey(p)] || quizInfo[quizKey(p)].status === 'loading') {
+        const n = el.querySelector('.note');
+        if (n) n.innerHTML = `Writing the ${esc(p.title)} quiz from the movie's plot… this can take up to a minute the first time. 🫧`;
+      }
+    }, 2500);
     await fetchQuizStatus(p);
     return renderQuizCard();
   }

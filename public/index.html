@@ -12,60 +12,59 @@
 <link rel="stylesheet" href="/assets/style.css">
 </head>
 <body>
-<div class="stripe"></div>
-<header class="hero">
-  <h1>our cool ass movie club</h1>
-  <p>A movie club for people who want to watch more movies with friends.</p>
+<header class="topbar">
+  <div class="brand"><span class="brand-mark">🎬</span> our cool ass movie club</div>
+  <button id="youBtn" class="you-chip" aria-haspopup="true" aria-controls="youPanel">Pick your name</button>
 </header>
 
-<main>
-  <div class="whoami card">
-    <label for="who">Who are you?</label>
-    <div id="whoWrap"></div>
-    <div id="lbWrap" class="hidden">
-      <label for="lb">Your Letterboxd username <span class="note">(optional)</span></label>
-      <div class="inline">
-        <input id="lb" maxlength="40" placeholder="e.g. davidehrlich" autocomplete="off">
-        <button id="lbSave" class="ghost">Save</button>
-      </div>
-      <div id="lbMsg" class="note"></div>
+<div id="youPanel" class="you-panel hidden">
+  <label for="who">Who are you?</label>
+  <div id="whoWrap"></div>
+  <div id="lbWrap" class="hidden">
+    <label for="lb">Letterboxd username <span class="note">(optional, shows what you've watched)</span></label>
+    <div class="inline">
+      <input id="lb" maxlength="40" placeholder="e.g. davidehrlich" autocomplete="off">
+      <button id="lbSave" class="ghost small">Save</button>
     </div>
+    <div id="lbMsg" class="note"></div>
   </div>
+  <button class="ghost small" id="youDone">Done</button>
+</div>
 
-  <div id="themeCard" class="card theme hidden">
-    <div class="label">This month's theme</div>
-    <div class="value" id="themeText"></div>
-  </div>
+<main>
+  <section id="welcome" class="welcome hidden">
+    <h1>Welcome to the club 👋</h1>
+    <p>Once a month we all watch a movie, then rate it and play a quiz about it.</p>
+    <ol class="steps">
+      <li><b>Tell us who you are</b> below.</li>
+      <li><b>Add movies you want to see</b> to your watchlist.</li>
+      <li><b>Check back here.</b> The to-do list at the top always says what's next.</li>
+    </ol>
+    <label for="welcomeWho">I am…</label>
+    <div id="welcomeWho"></div>
+    <button class="link" id="howBtn1">How does it work?</button>
+  </section>
 
-  <section id="latest" class="card hidden"></section>
+  <section id="todo" class="todo hidden"></section>
 
-  <section id="reviewCard" class="card hidden"></section>
+  <div id="themeCard" class="theme-strip hidden"><span class="label">This month's theme</span> <span id="themeText"></span></div>
 
-  <section id="quizCard" class="card quiz-card hidden"></section>
+  <div class="panel" data-panel="latest"><section id="latest" class="hidden"></section></div>
+  <div class="panel" data-panel="review"><section id="reviewCard" class="hidden"></section></div>
+  <div class="panel" data-panel="quiz"><section id="quizCard" class="quiz-card hidden"></section></div>
   <div id="quizStage" class="quiz-stage hidden" role="dialog" aria-modal="true" aria-label="Movie quiz"></div>
 
-  <section class="card">
+  <div class="panel" data-panel="month" data-open="1"><section>
     <h2 id="monthHead">This month</h2>
     <div id="month"></div>
-  </section>
+  </section></div>
 
-  <section id="outCard" class="card">
-    <h2>Go see together</h2>
-    <div id="plans"></div>
-    <div id="out"><div class="note">Checking what's playing at BAM…</div></div>
-  </section>
-
-  <section id="recentCard" class="card hidden">
-    <h2>Recently watched on Letterboxd</h2>
-    <div id="recent"></div>
-  </section>
-
-  <section class="card">
+  <div class="panel" data-panel="watch"><section>
     <h2>Watchlists</h2>
-    <p class="note" style="margin-top:0">Movies each of us wants to see.</p>
+    <p class="note" style="margin-top:0">Movies each of us wants to see. Random-draw months pick from these.</p>
     <div class="chips" id="chips"></div>
     <div id="myAdd" class="hidden">
-      <label for="wq">Add to my watchlist</label>
+      <label for="wq">Add a movie you want to see</label>
       <div class="search">
         <input id="wq" placeholder="Search a title…" autocomplete="off">
         <div id="wqResults" class="results"></div>
@@ -73,25 +72,53 @@
     </div>
     <div id="watchErr" class="err"></div>
     <div class="grid" id="watchGrid"></div>
-  </section>
+  </section></div>
 
-  <section id="pastCard" class="card hidden">
-    <h2>Past picks</h2>
-    <div id="past"></div>
-  </section>
+  <div class="panel" data-panel="out"><section id="outCard">
+    <h2>Go see one together</h2>
+    <div id="plans"></div>
+    <div id="out"><div class="note">Checking what's playing at BAM…</div></div>
+  </section></div>
 
-  <section id="statsCard" class="card hidden">
+  <div class="panel" data-panel="stats"><section id="statsCard" class="hidden">
     <h2 id="statsHead">Scoreboard</h2>
     <div id="stats"></div>
-  </section>
+  </section></div>
+
+  <div class="panel" data-panel="past"><section id="pastCard" class="hidden">
+    <h2>Past movies</h2>
+    <div id="past"></div>
+  </section></div>
+
+  <div class="panel" data-panel="recent"><section id="recentCard" class="hidden">
+    <h2>Recently watched on Letterboxd</h2>
+    <div id="recent"></div>
+  </section></div>
+
+  <p class="center"><button class="link" id="howBtn2">How does the club work?</button></p>
 </main>
+
+<div id="howModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="howTitle">
+  <div class="modal-box">
+    <h2 id="howTitle">How the club works</h2>
+    <p><b>One movie a month.</b> The organizer sets a few possible dates, and everyone taps the ones that work. Voting closes 7 days before the first date.</p>
+    <p><b>How the movie gets chosen</b> alternates each month:</p>
+    <ul>
+      <li>🎲 <b>Random draw:</b> one tap pulls a movie from everyone's watchlists.</li>
+      <li>💌 <b>Recommendation month:</b> everyone recommends movies they love, then each person picks one of someone else's to watch.</li>
+      <li>🗳️ <b>Picker's choice</b> (sometimes): one person offers 1 to 3 movies and everyone votes.</li>
+    </ul>
+    <p><b>After the watch date,</b> you rate the movie and play a quick timed quiz about it. Scores add up on the scoreboard.</p>
+    <p><b>Your watchlist</b> is where you save movies you want to see. It feeds the random draw.</p>
+    <button id="howClose">Got it</button>
+  </div>
+</div>
 
 <footer>
   Major Dude Media · est. 2026 <a class="quiet" href="/organizer" aria-label="Organizer">✦</a>
   <div class="credits">Movie info from <a href="https://www.themoviedb.org" target="_blank" rel="noopener">TMDB</a>. Streaming info from <a href="https://www.justwatch.com" target="_blank" rel="noopener">JustWatch</a>.
   This site uses the TMDB API but is not endorsed or certified by TMDB.</div>
 </footer>
-<div class="stripe"></div>
 
 <script type="module" src="/assets/home.js"></script>
 </body>

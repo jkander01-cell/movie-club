@@ -113,8 +113,9 @@ export async function ensureQuiz(pick, { force = false, plot = '' } = {}) {
   const at = pick.at;
   let quiz = force ? null : await getQuiz(at);
   if (quiz && quiz.status !== 'error') return quiz;
-  // after a failure, wait 10 minutes before trying again on its own
-  if (quiz && quiz.status === 'error' && Date.now() - (quiz.createdAt || 0) < 10 * 60 * 1000) return quiz;
+  // after a failure, wait a bit before trying again on its own (2 minutes if Google was just busy)
+  const wait = quiz && /busy|demand/i.test(quiz.message || '') ? 2 * 60 * 1000 : 10 * 60 * 1000;
+  if (quiz && quiz.status === 'error' && Date.now() - (quiz.createdAt || 0) < wait) return quiz;
   if (!pick.id) return { status: 'needsPlot', message: "This pick has no TMDB match, so the quiz can't be written automatically." };
   const lockKey = `mc:quizlock:${at}`;
   const got = await redis('SET', lockKey, '1', 'NX', 'EX', '120');

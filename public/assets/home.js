@@ -43,23 +43,32 @@ function render() {
   renderQuizCard();
   renderStats();
   renderPlans();
+  renderTodo();
   hydrateInfo();
 }
 
 // ---------- who are you ----------
 function renderWho() {
   const members = state.meta.members;
-  const wrap = $('#whoWrap');
-  if (document.activeElement && wrap.contains(document.activeElement)) return;
-  if (members.length) {
-    wrap.innerHTML = `<select id="who"><option value="">Pick your name…</option>${members.map((m) =>
-      `<option ${slug(m) === myKey() ? 'selected' : ''}>${esc(m)}</option>`).join('')}</select>`;
-    $('#who').onchange = (e) => setMe(e.target.value);
-  } else {
-    wrap.innerHTML = `<input id="who" maxlength="40" placeholder="Your name" value="${esc(me)}">`;
-    $('#who').onchange = (e) => setMe(e.target.value.trim());
+  for (const wrap of [$('#whoWrap'), $('#welcomeWho')]) {
+    if (!wrap || (document.activeElement && wrap.contains(document.activeElement))) continue;
+    if (members.length) {
+      wrap.innerHTML = `<select class="who-sel"><option value="">Pick your name…</option>${members.map((m) =>
+        `<option ${slug(m) === myKey() ? 'selected' : ''}>${esc(m)}</option>`).join('')}</select>`;
+      wrap.querySelector('select').onchange = (e) => setMe(e.target.value);
+    } else {
+      wrap.innerHTML = `<input class="who-sel" maxlength="40" placeholder="Your name" value="${esc(me)}">`;
+      wrap.querySelector('input').onchange = (e) => setMe(e.target.value.trim());
+    }
   }
+  $('#youBtn').textContent = me ? `You: ${me} ▾` : 'Pick your name ▾';
+  $('#welcome').classList.toggle('hidden', !!me);
 }
+$('#youBtn').addEventListener('click', () => $('#youPanel').classList.toggle('hidden'));
+$('#youDone').addEventListener('click', () => $('#youPanel').classList.add('hidden'));
+for (const id of ['#howBtn1', '#howBtn2']) $(id).addEventListener('click', () => $('#howModal').classList.remove('hidden'));
+$('#howClose').addEventListener('click', () => $('#howModal').classList.add('hidden'));
+$('#howModal').addEventListener('click', (e) => { if (e.target.id === 'howModal') $('#howModal').classList.add('hidden'); });
 
 function renderTheme() {
   const t = state.meta.theme;
@@ -133,7 +142,7 @@ function renderMonth() {
   const monthName = state.dates.length ? new Date(state.dates[0]).toLocaleString(undefined, { month: 'long' }) : '';
   $('#monthHead').textContent = monthName ? `${monthName} movie` : 'This month';
   const mode = state.meta.mode || 'vote';
-  let h = `<div class="mode-badge mode-${mode}">${MODE_LABEL[mode]}</div>` + deadlineBanner();
+  let h = deadlineBanner();
   if (mode !== 'vote') {
     h += mode === 'random' ? randomView() : recommendView();
     if (state.dates.length) h += datesView();
@@ -287,10 +296,10 @@ function randomView() {
   const pool = hatPool();
   const total = pool.reduce((t, p) => t + p.movies.length, 0);
   if (reel) return `<div class="reel"><div class="reel-title">${esc(reel)}</div><div class="note">Shaking the hat…</div></div><div id="monthErr" class="err"></div>`;
-  return `<p>Everyone's watchlists go into the hat. The draw picks a <b>person</b> at random first, then one movie from their list, so a long watchlist doesn't drown out a short one.</p>
+  return `<p>Everyone's watchlists go into the hat. One tap draws this month's movie.</p>
     <div class="hat">${pool.length ? pool.map((p) => `<span class="chip on small-chip">${esc(p.name)} · ${p.movies.length}</span>`).join('') : '<span class="note">The hat is empty. Add movies to your watchlist below.</span>'}</div>
     ${total ? `<button id="drawBtn" class="big" ${!me || state.pastDeadline ? 'disabled' : ''}>Draw a movie 🎲</button>
-      <p class="note">${total} movie${total === 1 ? '' : 's'} in the hat. One draw per month, so make it count.${me ? '' : ' Pick your name at the top first.'}</p>` : ''}
+      <p class="note">${total} movie${total === 1 ? '' : 's'} in the hat · one draw a month · fair: it picks a person first, then one of their movies.${me ? '' : ' Pick your name at the top first.'}</p>` : ''}
     <div id="monthErr" class="err"></div>`;
 }
 
@@ -299,7 +308,7 @@ function recommendView() {
   const myChoice = state.recChoices.find((c) => c.key === myKey());
   const others = state.recs.filter((r) => r.key !== myKey());
   const chosenBy = (fromKey, m) => state.recChoices.filter((c) => c.fromKey === fromKey && (m.id ? c.movie.id === m.id : c.movie.title === m.title)).map((c) => c.name);
-  let h = `<p>This month everyone watches something different: a movie someone else in the club loves and thinks you'd like. Recommend up to 3, then pick one of theirs to watch.</p>`;
+  let h = `<p>Everyone watches something different this month. <b>1.</b> Recommend a movie you love. <b>2.</b> Pick one someone else recommended.</p>`;
 
   // 1. your recommendations
   h += `<h3 class="sub">Your recommendations (${mine?.movies.length || 0}/3)</h3>`;
@@ -1166,8 +1175,8 @@ async function renderQuizCard() {
   } else if (info.status === 'live') {
     if (!info.done) {
       h += `<div class="quiz-intro">
-        <div class="t">${esc(p.title)}: how closely were you watching?</div>
-        <p>${info.total} questions, 20 seconds each. Mostly plot, plus a couple about the people who made it. Right answers take you deeper, faster answers deeper still, and 3 in a row adds a streak bonus.${info.hasDeep ? ' The last one is a <b>deep cut</b>: type any answer that fits. The rarer it is in the club, the deeper you go.' : ''}</p>
+        <div class="t">How closely were you watching?</div>
+        <ul class="quiz-rules"><li>${info.total} questions, 20 seconds each</li><li>Faster right answers take you deeper</li>${info.hasDeep ? '<li>Last one\'s a deep cut: the rarest answer wins</li>' : ''}</ul>
         <button id="quizGo" class="big">${info.started ? 'Resume dive (the clock kept running!)' : 'Dive in 🤿'}</button>
       </div>`;
       const others = info.board.filter((b) => b.done);
@@ -1324,6 +1333,153 @@ async function finishGame() {
   closeStage();
   $('#quizCard').scrollIntoView({ behavior: 'smooth' });
 }
+
+// ---------- the to-do list: what you should do next ----------
+const shortDate = (d) => fmtDate(d, { weekday: 'short', hour: undefined, minute: undefined });
+function todos() {
+  if (!me || !state.meta.members.length) return [];
+  const out = [];
+  const add = (text, panel, cls = '') => out.push({ text, panel, cls });
+  const mode = state.meta.mode || 'vote';
+  const k = myKey();
+  // after a movie
+  const p = currentWatchedPick();
+  if (p && Date.now() - p.at < 120 * 86400000) {
+    const mv = movieFor(p);
+    if (mv && !myReview(p)) add(`Rate <b>${esc(mv.title)}</b>`, 'review', 'hot');
+    const q = state.quizzes?.[p.mode === 'recommend' ? `${p.at}:${mv?.id}` : String(p.at)];
+    const done = (q?.board || []).some((b) => b.key === k && b.done);
+    if (mv?.id && !done) add(`Play the <b>${esc(mv.title)}</b> quiz`, 'quiz', 'hot');
+  }
+  // this month
+  if (!state.pastDeadline) {
+    if (mode === 'random' && !state.round) {
+      if (hatPool().length) add('Draw this month\'s movie 🎲', 'month', 'hot');
+    } else if (mode === 'recommend') {
+      if (!state.recs.some((r) => r.key === k)) add('Recommend a movie you love', 'month');
+      if (!state.recChoices.some((c) => c.key === k) && state.recs.some((r) => r.key !== k)) add('Pick a movie to watch from the recommendations', 'month', 'hot');
+    } else if (mode === 'vote') {
+      if (isPicker() && !state.round) add('It\'s your turn: choose 1 to 3 movies', 'month', 'hot');
+      else if (state.round && !state.votes.some((v) => v.key === k && v.choice != null)) add('Vote on this month\'s movie', 'month', 'hot');
+    }
+    if (state.dates.length && !state.dateVotes.some((v) => v.key === k)) add(`Tap the dates that work for you${state.deadline ? ` (by ${esc(shortDate(state.deadline))})` : ''}`, 'month');
+  }
+  if (!(state.watchlists.find((w) => w.key === k)?.movies.length)) add('Add a few movies you want to see to your watchlist', 'watch');
+  return out;
+}
+
+function renderTodo() {
+  const el = $('#todo');
+  if (!me) { el.classList.add('hidden'); return; }
+  const list = todos();
+  const next = state.picks[0]?.date && state.picks[0].date > state.now ? state.picks[0] : null;
+  let h;
+  if (list.length) {
+    h = `<div class="todo-title">Your to-do</div>` + list.map((t, i) => `<button class="todo-item ${t.cls}" data-go="${t.panel}"><span class="dot"></span><span>${t.text}</span><span class="arrow">→</span></button>`).join('');
+  } else {
+    h = `<div class="todo-done">✓ You're all caught up.${next ? ` Next up: <b>${esc(next.mode === 'recommend' ? 'recommendation night' : next.title)}</b>, ${esc(fmtDate(next.date))}.` : ''}</div>`;
+  }
+  if (el.dataset.html === h) return;
+  el.dataset.html = h;
+  el.innerHTML = h;
+  el.classList.remove('hidden');
+  el.querySelectorAll('[data-go]').forEach((b) => b.addEventListener('click', () => openPanel(b.dataset.go, true)));
+}
+
+// ---------- collapsible sections ----------
+let panelPrefs = {};
+try { panelPrefs = JSON.parse(store.get('mdm_panels') || '{}'); } catch { panelPrefs = {}; }
+
+function setPanelOpen(pn, open, remember) {
+  pn.classList.toggle('open', open);
+  pn.querySelector('.panel-head').setAttribute('aria-expanded', String(open));
+  if (remember) { panelPrefs[pn.dataset.panel] = open; store.set('mdm_panels', JSON.stringify(panelPrefs)); }
+}
+function openPanel(name, scroll) {
+  const pn = document.querySelector(`.panel[data-panel="${name}"]`);
+  if (!pn) return;
+  setPanelOpen(pn, true, true);
+  if (scroll) pn.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+function panelSummary(name) {
+  const k = myKey();
+  switch (name) {
+    case 'latest': {
+      const p = state.picks[0];
+      if (!p) return '';
+      return p.mode === 'recommend' ? 'recommendation month' : `${p.title}${p.date ? ` · ${shortDate(p.date)}` : ''}`;
+    }
+    case 'review': {
+      const p = currentWatchedPick();
+      const mv = p && movieFor(p);
+      return p && mv ? (myReview(p) ? 'see what everyone said' : `rate ${mv.title}`) : '';
+    }
+    case 'quiz': {
+      const p = currentWatchedPick();
+      const mv = p && movieFor(p);
+      const q = p && state.quizzes?.[p.mode === 'recommend' ? `${p.at}:${mv?.id}` : String(p.at)];
+      const mine = (q?.board || []).find((b) => b.key === k && b.done);
+      return mine ? `you dove ${mine.depth.toLocaleString()} m` : mv ? `${mv.title} · not played yet` : '';
+    }
+    case 'month': {
+      const mode = state.meta.mode || 'vote';
+      const bits = [MODE_LABEL[mode]];
+      if (mode === 'random' && state.round) bits.push(`drew ${state.round.options[0].title}`);
+      if (state.deadline && !state.pastDeadline) bits.push(`vote by ${shortDate(state.deadline)}`);
+      return bits.join(' · ');
+    }
+    case 'watch': {
+      const n = state.watchlists.find((w) => w.key === k)?.movies.length || 0;
+      const all = state.watchlists.reduce((t, w) => t + w.movies.length, 0);
+      return `${me ? `${n} on yours · ` : ''}${all} total`;
+    }
+    case 'out': {
+      const plans = state.outings.filter((o) => o.people.length).length;
+      const n = theaters?.bam?.length || 0;
+      return `${n ? `${n} at BAM` : 'BAM showtimes'}${plans ? ` · ${plans} plan${plans === 1 ? '' : 's'}` : ''}`;
+    }
+    case 'stats': return 'ratings, quiz totals, wrap-up';
+    case 'past': return `${state.picks.length} movie${state.picks.length === 1 ? '' : 's'}`;
+    case 'recent': return `${Object.keys(state.letterboxd || {}).length} linked`;
+    default: return '';
+  }
+}
+
+function setupPanels() {
+  document.querySelectorAll('.panel').forEach((pn) => {
+    const head = document.createElement('button');
+    head.type = 'button';
+    head.className = 'panel-head';
+    head.innerHTML = '<span class="panel-title"></span><span class="panel-sum"></span><span class="chev" aria-hidden="true"></span>';
+    head.addEventListener('click', () => setPanelOpen(pn, !pn.classList.contains('open'), true));
+    pn.prepend(head);
+    const name = pn.dataset.panel;
+    setPanelOpen(pn, name in panelPrefs ? panelPrefs[name] : pn.dataset.open === '1', false);
+  });
+}
+
+let syncing = false;
+function syncPanels() {
+  if (syncing) return;
+  syncing = true;
+  document.querySelectorAll('.panel').forEach((pn) => {
+    const sec = pn.querySelector('section');
+    const hidden = !sec || sec.classList.contains('hidden') || !sec.innerHTML.trim();
+    pn.classList.toggle('hidden', hidden);
+    const h2 = sec?.querySelector(':scope > h2');
+    const title = h2 ? h2.textContent : '';
+    const t = pn.querySelector('.panel-title');
+    if (t.textContent !== title) t.textContent = title;
+    const sum = panelSummary(pn.dataset.panel);
+    const se = pn.querySelector('.panel-sum');
+    if (se.textContent !== sum) se.textContent = sum;
+  });
+  syncing = false;
+}
+setupPanels();
+new MutationObserver(() => requestAnimationFrame(() => { syncPanels(); renderTodo(); }))
+  .observe($('main'), { childList: true, subtree: true });
 
 load();
 loadTheaters();

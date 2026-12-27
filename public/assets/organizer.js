@@ -433,4 +433,34 @@ function syncDatesFromState() {
   renderDates();
 }
 
+// collapsible sections, same as the homepage
+(function makePanels() {
+  let prefs = {};
+  try { prefs = JSON.parse(localStorage.getItem('mdm_org_panels') || '{}'); } catch { prefs = {}; }
+  const openByDefault = ['Watch dates', 'This month'];
+  document.querySelectorAll('#panel > section.card').forEach((sec) => {
+    const h2 = sec.querySelector(':scope > h2');
+    if (!h2) return;
+    const title = h2.textContent;
+    const pn = document.createElement('div');
+    pn.className = 'panel';
+    sec.classList.remove('card');
+    sec.parentNode.insertBefore(pn, sec);
+    pn.appendChild(sec);
+    const head = document.createElement('button');
+    head.type = 'button';
+    head.className = 'panel-head';
+    head.innerHTML = `<span class="panel-title"></span><span class="panel-sum"></span><span class="chev" aria-hidden="true"></span>`;
+    head.querySelector('.panel-title').textContent = title;
+    pn.prepend(head);
+    const set = (open, save) => {
+      pn.classList.toggle('open', open);
+      head.setAttribute('aria-expanded', String(open));
+      if (save) { prefs[title] = open; try { localStorage.setItem('mdm_org_panels', JSON.stringify(prefs)); } catch { /* ignore */ } }
+    };
+    set(title in prefs ? prefs[title] : openByDefault.includes(title), false);
+    head.addEventListener('click', () => set(!pn.classList.contains('open'), true));
+  });
+})();
+
 if (pass) unlock(pass);

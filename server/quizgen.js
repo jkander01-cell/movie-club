@@ -119,32 +119,48 @@ Rules:
 Return only the JSON.`;
 }
 
+// Free models get busy. On "high demand" or server errors, wait and retry, then try the next model.
+const BUSY = /high demand|overloaded|unavailable|try again later|resource.*exhausted/i;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
 async function callGemini(prompt) {
-  // accept the names a Gemini key is usually saved under
   const key = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || process.env.GOOGLE_GENERATIVE_AI_API_KEY
     || process.env.GEMINI_KEY || process.env.GOOGLE_AI_API_KEY;
   if (!key) throw new Error('No Gemini key found in Vercel (looked for GEMINI_API_KEY, GOOGLE_API_KEY, GOOGLE_GENERATIVE_AI_API_KEY, GEMINI_KEY). Get a free key at aistudio.google.com.');
-  let lastErr;
+  const started = Date.now();
+  let lastErr = null;
   for (const model of MODELS) {
-    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
-      body: JSON.stringify({
-        contents: [{ role: 'user', parts: [{ text: prompt }] }],
-        generationConfig: { responseMimeType: 'application/json', temperature: 0.6 },
-      }),
-    });
-    if (r.status === 404) { lastErr = new Error(`Model ${model} not found`); continue; }
-    const j = await r.json().catch(() => ({}));
-    if (!r.ok) {
-      if (r.status === 429) throw new Error('The free Gemini quota is used up for now. Try again in a minute.');
-      throw new Error(j.error?.message || `Gemini said ${r.status}`);
+    for (let attempt = 0; attempt < 2; attempt++) {
+      if (Date.now() - started > 45000) break; // stay inside the function's time limit
+      let r, j;
+      try {
+        r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+          body: JSON.stringify({
+            contents: [{ role: 'user', parts: [{ text: prompt }] }],
+            generationConfig: { responseMimeType: 'application/json', temperature: 0.6 },
+          }),
+        });
+        j = await r.json().catch(() => ({}));
+      } catch (e) { lastErr = e; await sleep(1500); continue; }
+      if (r.status === 404) { lastErr = new Error(`Model ${model} not found`); break; }
+      const msg = j.error?.message || '';
+      if (r.ok) {
+        const text = (j.candidates?.[0]?.content?.parts || []).map((p) => p.text || '').join('');
+        if (text) return { text, model };
+        lastErr = new Error('Gemini returned an empty answer.');
+        continue;
+      }
+      if (r.status === 400 || r.status === 401 || r.status === 403) throw new Error(msg || `Gemini said ${r.status}. Check the API key in Vercel.`);
+      lastErr = new Error(msg || `Gemini said ${r.status}`);
+      if (r.status === 429 && !BUSY.test(msg)) break;         // this model's quota is used up: try the next one
+      if (r.status >= 500 || r.status === 429 || BUSY.test(msg)) { await sleep(attempt === 0 ? 2500 : 0); continue; }
+      break;
     }
-    const text = (j.candidates?.[0]?.content?.parts || []).map((p) => p.text || '').join('');
-    if (!text) throw new Error('Gemini returned an empty answer. Try again.');
-    return { text, model };
   }
-  throw lastErr || new Error('No Gemini model answered.');
+  const busy = lastErr && (BUSY.test(lastErr.message) || /429|5\d\d/.test(lastErr.message));
+  throw new Error(busy ? "Google's free AI models are all busy right now. The site will try again on its own in a couple of minutes." : (lastErr?.message || 'No Gemini model answered.'));
 }
 
 const shuffleIdx = (n) => {

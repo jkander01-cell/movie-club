@@ -1,6 +1,6 @@
 import { $, esc, api, store, posterImg, label, movieSearch, announcement } from './common.js';
 
-let state = { meta: { theme: '', members: [], turn: 0 }, picker: '', round: null, votes: [], dates: [], dateVotes: [], deadline: '', pastDeadline: false, now: '', picks: [], watchlists: [], letterboxd: {}, reviews: [], outings: [] };
+let state = { meta: { theme: '', members: [], turn: 0 }, picker: '', round: null, votes: [], dates: [], dateVotes: [], deadline: '', pastDeadline: false, now: '', picks: [], watchlists: [], letterboxd: {}, reviews: [], outings: [], quizzes: {} };
 const diaries = {};   // letterboxd username -> { entries, error, at }
 let draft = null;   // options the picker is lining up, before opening the vote
 let viewing = '';   // whose watchlist is shown (slug)
@@ -40,6 +40,7 @@ function render() {
   renderPast();
   renderRecent();
   renderReview();
+  renderQuizCard();
   renderStats();
   renderPlans();
   hydrateInfo();
@@ -351,6 +352,7 @@ function renderPast() {
     reviewTarget = Number(b.dataset.rate);
     reviewDraft = null;
     renderReview();
+    renderQuizCard();
     $('#reviewCard').scrollIntoView({ behavior: 'smooth' });
   }));
 }
@@ -680,12 +682,18 @@ function reviewFormHtml(p) {
     <div id="reviewErr" class="err"></div>`;
 }
 
-function renderReview() {
-  const el = $('#reviewCard');
+function currentWatchedPick() {
   const eligible = state.picks.filter(watchedHappened);
-  if (!eligible.length || !me) { el.classList.add('hidden'); return; }
+  if (!eligible.length) return null;
   let p = reviewTarget ? state.picks.find((x) => x.at === reviewTarget) : null;
   if (!p) p = eligible.find((x) => !myReview(x) && Date.now() - x.at < 120 * 86400000) || eligible[0];
+  return p;
+}
+
+function renderReview() {
+  const el = $('#reviewCard');
+  const p = currentWatchedPick();
+  if (!p || !me) { el.classList.add('hidden'); return; }
   const mine = myReview(p);
   const answered = reviewsFor(p).length;
   el.classList.remove('hidden');
@@ -742,25 +750,26 @@ function wireReview(p) {
 // ---------- scoreboard + year wrap-up ----------
 function renderStats() {
   const scored = state.picks.map((p) => ({ p, v: verdict(p) })).filter((x) => x.v.n);
-  $('#statsCard').classList.toggle('hidden', !scored.length);
-  if (!scored.length) return;
+  const anyQuiz = Object.values(state.quizzes || {}).some((q) => (q.board || []).some((b) => b.done));
+  $('#statsCard').classList.toggle('hidden', !scored.length && !anyQuiz);
+  if (!scored.length && !anyQuiz) return;
   const year = state.now.slice(0, 4) || String(new Date().getFullYear());
 
   // picker scoreboard
   const by = {};
   for (const { p, v } of scored) (by[p.by] ||= []).push({ p, avg: v.avg });
-  const board = Object.entries(by).map(([name, list]) => ({
+  const board = !scored.length ? [] : Object.entries(by).map(([name, list]) => ({
     name, n: list.length, avg: list.reduce((t, x) => t + x.avg, 0) / list.length,
     best: list.sort((a, b) => b.avg - a.avg)[0],
   })).sort((a, b) => b.avg - a.avg);
-  let h = `<h3 class="sub" style="margin-top:0">Whose picks land best</h3>` + board.map((b, i) => `<div class="row">
+  let h = !board.length ? '' : `<h3 class="sub" style="margin-top:0">Whose picks land best</h3>` + board.map((b, i) => `<div class="row">
       <div class="rank">${i + 1}</div>
       <div class="grow"><div class="t">${esc(b.name)}</div><small>${b.n} pick${b.n === 1 ? '' : 's'} · best: ${esc(b.best.p.title)}</small></div>
       <div><span class="stars">${starText(b.avg)}</span> <b>${b.avg.toFixed(1)}</b></div></div>`).join('');
 
   // year wrap-up
   const yr = scored.filter(({ p }) => String(p.date || new Date(p.at).toISOString()).startsWith(year));
-  if (yr.length) {
+  if (yr.length && scored.length) {
     const top = [...yr].sort((a, b) => b.v.avg - a.v.avg)[0];
     const divisive = yr.filter((x) => x.v.n >= 2).sort((a, b) => b.v.sd - a.v.sd)[0];
     const people = {};
@@ -781,6 +790,19 @@ function renderStats() {
       </div>
       <div style="margin-top:10px">${Object.values(people).sort((a, b) => b.watched - a.watched).map((x) => `<div class="row"><div class="grow t">${esc(x.name)}</div>
         <small>watched ${x.watched} of ${yearPicks.length}${x.stars.length ? ` · gives ${(x.stars.reduce((t, s) => t + s, 0) / x.stars.length).toFixed(1)}★ on average` : ''}</small></div>`).join('')}</div>`;
+  }
+  const divers = {};
+  for (const q of Object.values(state.quizzes || {})) for (const b of q.board || []) {
+    if (!b.done) continue;
+    const d = (divers[b.key] ||= { name: b.name, depth: 0, quizzes: 0, wins: 0 });
+    d.depth += b.depth; d.quizzes += 1;
+    if (q.board[0]?.key === b.key && q.board.filter((x) => x.done).length > 1) d.wins += 1;
+  }
+  const dl = Object.values(divers).sort((a, b) => b.depth - a.depth);
+  if (dl.length) {
+    h += `<h3 class="sub">Deepest divers (quiz totals)</h3>` + dl.map((d, i) => `<div class="row"><div class="rank">${i + 1}</div>
+      <div class="grow"><div class="t">${esc(d.name)}</div><small>${d.quizzes} quiz${d.quizzes === 1 ? '' : 'zes'}${d.wins ? ` · ${d.wins} win${d.wins === 1 ? '' : 's'}` : ''}</small></div>
+      <div><b>${d.depth.toLocaleString()} m</b></div></div>`).join('');
   }
   $('#statsHead').textContent = 'Scoreboard';
   $('#stats').innerHTML = h;
@@ -886,6 +908,225 @@ function renderOut() {
       await load();
     } catch (e) { alert(e.message); b.disabled = false; }
   }));
+}
+
+// ---------- the movie quiz ----------
+const quizInfo = {};        // pick at -> status from /api/quiz
+let quizPoll = null;
+let game = null;            // the quiz being played right now
+const fmtM = (n) => `${Number(n || 0).toLocaleString()} m`;
+
+async function fetchQuizStatus(p, force) {
+  if (!force && quizInfo[p.at] && quizInfo[p.at].status !== 'generating') return quizInfo[p.at];
+  quizInfo[p.at] = quizInfo[p.at] || { status: 'loading' };
+  try {
+    quizInfo[p.at] = await api('/api/quiz', { action: 'status', name: me, at: p.at });
+  } catch (e) {
+    quizInfo[p.at] = { status: 'error', message: e.message };
+  }
+  return quizInfo[p.at];
+}
+
+function boardHtml(board, mineKey, showAll) {
+  const done = board.filter((b) => b.done);
+  if (!done.length) return '<p class="note">No one has finished yet.</p>';
+  return done.map((b, i) => `<div class="row ${b.key === mineKey ? 'me' : ''}">
+      <div class="rank">${i + 1}</div>
+      <div class="grow"><div class="t">${esc(b.name)}</div>
+        <small>${b.correct}/${b.total} right${showAll && b.deepText ? ` · deep cut: “${esc(b.deepText)}”${b.deepMatch ? (b.deepRare ? ' 🐙 one of a kind' : ' ✓') : ' ✗'}` : ''}</small></div>
+      <div><b>${fmtM(b.depth)}</b></div></div>`).join('');
+}
+
+function shareText(p, info) {
+  const mine = info.board.find((b) => b.key === myKey());
+  const rank = info.board.filter((b) => b.done).findIndex((b) => b.key === myKey()) + 1;
+  const grid = (info.review?.questions || []).map((q) => (q.mine?.correct ? '🟩' : q.mine?.timedOut ? '⬛' : '🟥')).join('');
+  const deep = info.review?.deepCut?.mine ? (info.review.deepCut.mine.match ? (mine?.deepRare ? '🐙' : '🐟') : '🫧') : '';
+  return `🎬 ${p.title} quiz\n${grid}${deep}\n🤿 ${fmtM(mine?.depth)}${rank ? ` · #${rank} in the club` : ''}\nmajordudemedia.com`;
+}
+
+async function renderQuizCard() {
+  const el = $('#quizCard');
+  const p = currentWatchedPick();
+  if (!p || !me || !p.id) { el.classList.add('hidden'); return; }
+  el.classList.remove('hidden');
+  const info = quizInfo[p.at];
+  if (!info) {
+    el.innerHTML = `<h2>Movie quiz</h2><p class="note">Loading…</p>`;
+    await fetchQuizStatus(p);
+    return renderQuizCard();
+  }
+  let h = `<h2>Movie quiz</h2>`;
+  if (info.status === 'loading') h += '<p class="note">Loading…</p>';
+  else if (info.status === 'generating') {
+    h += `<p>Writing the ${esc(p.title)} quiz… this takes about 20 seconds.</p><div class="bubbles">🫧 🫧 🫧</div>`;
+    clearTimeout(quizPoll);
+    quizPoll = setTimeout(async () => { await fetchQuizStatus(p, true); renderQuizCard(); }, 5000);
+  } else if (info.status === 'needsPlot') {
+    h += `<p class="note">${esc(info.message || 'No plot summary yet.')}</p>`;
+  } else if (info.status === 'error') {
+    h += `<p class="note">The quiz couldn't be written: ${esc(info.message || 'unknown error')}</p>
+      <button class="small ghost" id="quizRetry">Try again</button>`;
+  } else if (info.status === 'live') {
+    if (!info.done) {
+      h += `<div class="quiz-intro">
+        <div class="t">${esc(p.title)}: how closely were you watching?</div>
+        <p>${info.total} questions, 20 seconds each. Mostly plot, plus a couple about the people who made it. Right answers take you deeper, faster answers deeper still, and 3 in a row adds a streak bonus.${info.hasDeep ? ' The last one is a <b>deep cut</b>: type any answer that fits. The rarer it is in the club, the deeper you go.' : ''}</p>
+        <button id="quizGo" class="big">${info.started ? 'Resume dive (the clock kept running!)' : 'Dive in 🤿'}</button>
+      </div>`;
+      const others = info.board.filter((b) => b.done);
+      if (others.length) h += `<h3 class="sub">Already dove</h3>` + others.map((b) => `<span class="chip on small-chip">${esc(b.name)}</span>`).join('') + '<p class="note">Scores show after you play.</p>';
+    } else {
+      const mine = info.board.find((b) => b.key === myKey());
+      const rank = info.board.filter((b) => b.done).findIndex((b) => b.key === myKey()) + 1;
+      h += `<div class="quiz-result">
+        <div class="depth-big">${fmtM(mine?.depth)}</div>
+        <div class="note">${mine?.correct}/${mine?.total} right · #${rank} of ${info.board.filter((b) => b.done).length}</div>
+        <div class="grid-emoji">${(info.review?.questions || []).map((q) => (q.mine?.correct ? '🟩' : q.mine?.timedOut ? '⬛' : '🟥')).join('')}</div>
+        <button class="small" id="quizShare">Copy my score</button>
+      </div>
+      <h3 class="sub">Leaderboard</h3>${boardHtml(info.board, myKey(), true)}
+      <details class="lb" style="margin-top:10px"><summary><span class="who">Answers</span><span class="note">see what you missed</span></summary><div class="lb-body">
+        ${(info.review?.questions || []).map((q, i) => `<div class="rev-q ${q.mine?.correct ? 'ok' : 'bad'}">
+          <div class="t">${i + 1}. ${esc(q.q)}</div>
+          <small>Answer: <b>${esc(q.options[q.answer])}</b>${!q.mine?.correct ? ` · you said: ${q.mine?.timedOut ? 'ran out of time' : esc(q.options[q.mine?.choice] ?? '—')}` : ''}</small>
+          ${q.explain ? `<small class="note">${esc(q.explain)}</small>` : ''}</div>`).join('')}
+        ${info.review?.deepCut ? `<div class="rev-q"><div class="t">Deep cut: ${esc(info.review.deepCut.q)}</div>
+          <small>You said: <b>${esc(info.review.deepCut.mine?.text || '(nothing)')}</b>${info.review.deepCut.mine?.match ? ' ✓' : ' ✗'}</small>
+          <small class="note">Accepted: ${info.review.deepCut.answers.map(esc).join(', ')}</small></div>` : ''}
+      </div></details>
+      ${info.source?.kind === 'wikipedia' && info.source.url ? `<p class="note credits">Plot facts from <a href="${esc(info.source.url)}" target="_blank" rel="noopener">Wikipedia</a>. Questions written by AI and may have mistakes.</p>` : '<p class="note credits">Questions written by AI and may have mistakes.</p>'}`;
+    }
+  }
+  el.innerHTML = h;
+  $('#quizRetry')?.addEventListener('click', async () => { delete quizInfo[p.at]; renderQuizCard(); });
+  $('#quizGo')?.addEventListener('click', () => startGame(p));
+  $('#quizShare')?.addEventListener('click', async (e) => {
+    const t = shareText(p, info);
+    try { await navigator.clipboard.writeText(t); e.target.textContent = 'Copied!'; } catch { prompt('Copy this:', t); }
+  });
+}
+
+// ----- the game screen -----
+function stage(html) {
+  const st = $('#quizStage');
+  st.innerHTML = html;
+  st.classList.remove('hidden');
+  document.body.classList.add('no-scroll');
+}
+function closeStage() {
+  $('#quizStage').classList.add('hidden');
+  document.body.classList.remove('no-scroll');
+  clearInterval(game?.tick);
+}
+// the deeper you go, the darker the water
+const water = (depth) => {
+  const t = Math.min(1, depth / 2400);
+  const mix = (a, b) => Math.round(a + (b - a) * t);
+  return `rgb(${mix(91, 6)}, ${mix(188, 28)}, ${mix(214, 58)})`;
+};
+
+async function startGame(p) {
+  game = { p, depth: 0 };
+  stage(`<div class="qs-inner"><p>Getting your first question…</p></div>`);
+  nextQuestion();
+}
+
+async function nextQuestion() {
+  try {
+    const q = await api('/api/quiz', { action: 'next', name: me, at: game.p.at });
+    if (q.type === 'done') return finishGame();
+    game.q = q;
+    game.depth = q.depth || game.depth;
+    game.deadline = Date.now() + q.remainingMs;
+    game.answered = false;
+    drawQuestion();
+  } catch (e) {
+    stage(`<div class="qs-inner"><p>${esc(e.message)}</p><button id="qsClose">Close</button></div>`);
+    $('#qsClose').onclick = closeStage;
+  }
+}
+
+function drawQuestion() {
+  const q = game.q;
+  const isDeep = q.type === 'deep';
+  $('#quizStage').style.background = water(game.depth);
+  stage(`<div class="qs-inner">
+    <div class="qs-top"><span>${isDeep ? 'Deep cut' : `Question ${q.i + 1} of ${q.total}`}${q.kind === 'beyond' ? ' · beyond the film' : ''}</span><span class="qs-depth">🤿 ${fmtM(game.depth)}</span></div>
+    <div class="qs-timer"><i id="qsBar"></i></div>
+    <div class="qs-q">${esc(q.q)}</div>
+    ${isDeep
+      ? `<p class="qs-hint">Type any answer that fits. Rarer answers in the club go deeper.</p>
+         <form id="deepForm"><input id="deepIn" autocomplete="off" maxlength="80" placeholder="Your answer"><button>Submit</button></form>`
+      : `<div class="qs-opts">${q.options.map((o, i) => `<button class="qs-opt" data-c="${i}">${esc(o)}</button>`).join('')}</div>`}
+    ${q.streak >= 2 && !isDeep ? `<div class="qs-streak">🔥 ${q.streak} in a row</div>` : ''}
+    <div id="qsFeedback" class="qs-feedback"></div>
+  </div>`);
+  $('#quizStage').style.background = water(game.depth);
+  if (isDeep) {
+    $('#deepIn').focus();
+    $('#deepForm').addEventListener('submit', (e) => { e.preventDefault(); sendDeep($('#deepIn').value); });
+  } else {
+    document.querySelectorAll('.qs-opt').forEach((b) => b.addEventListener('click', () => sendAnswer(+b.dataset.c)));
+  }
+  clearInterval(game.tick);
+  const limit = q.limitMs;
+  game.tick = setInterval(() => {
+    const left = Math.max(0, game.deadline - Date.now());
+    const bar = $('#qsBar');
+    if (bar) { bar.style.width = `${(left / limit) * 100}%`; bar.classList.toggle('low', left < 5000); }
+    if (left <= 0 && !game.answered) {
+      clearInterval(game.tick);
+      if (isDeep) sendDeep($('#deepIn')?.value || ''); else sendAnswer(-1);
+    }
+  }, 100);
+}
+
+async function sendAnswer(choice) {
+  if (game.answered) return;
+  game.answered = true;
+  clearInterval(game.tick);
+  document.querySelectorAll('.qs-opt').forEach((b) => { b.disabled = true; });
+  try {
+    const r = await api('/api/quiz', { action: 'answer', name: me, at: game.p.at, i: game.q.i, choice });
+    game.depth = r.depth;
+    document.querySelectorAll('.qs-opt').forEach((b) => {
+      const c = +b.dataset.c;
+      if (c === r.answer) b.classList.add('right');
+      else if (c === choice) b.classList.add('wrong');
+    });
+    $('#qsFeedback').innerHTML = `<div class="${r.correct ? 'good' : 'bad'}">${r.correct ? `+${r.points} m${r.streak >= 3 ? ' 🔥' : ''}` : r.timedOut ? 'Out of time' : 'Not quite'}</div>
+      ${r.explain ? `<div class="qs-explain">${esc(r.explain)}</div>` : ''}`;
+    $('#quizStage').style.background = water(game.depth);
+    setTimeout(() => (r.done ? finishGame() : nextQuestion()), r.correct ? 1800 : 2800);
+  } catch (e) {
+    if (/sync/i.test(e.message)) return nextQuestion();
+    $('#qsFeedback').innerHTML = `<div class="bad">${esc(e.message)}</div>`;
+  }
+}
+
+async function sendDeep(text) {
+  if (game.answered) return;
+  game.answered = true;
+  clearInterval(game.tick);
+  try {
+    const r = await api('/api/quiz', { action: 'deep', name: me, at: game.p.at, text });
+    game.depth = r.depth;
+    $('#qsFeedback').innerHTML = `<div class="${r.valid ? 'good' : 'bad'}">${r.valid ? `“${esc(r.match)}” counts! +${r.points} m${r.points >= 300 ? ' 🐙 nobody else said that (yet)' : ''}` : text ? "That one doesn't count" : 'Out of time'}</div>`;
+    setTimeout(finishGame, 2200);
+  } catch (e) {
+    if (/sync/i.test(e.message)) return nextQuestion();
+    $('#qsFeedback').innerHTML = `<div class="bad">${esc(e.message)}</div>`;
+  }
+}
+
+async function finishGame() {
+  clearInterval(game?.tick);
+  stage(`<div class="qs-inner"><div class="qs-q">Surfacing…</div></div>`);
+  await fetchQuizStatus(game.p, true);
+  await load();
+  closeStage();
+  $('#quizCard').scrollIntoView({ behavior: 'smooth' });
 }
 
 load();

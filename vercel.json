@@ -1,12 +1,25 @@
 {
   "cleanUrls": true,
   "rewrites": [
-    { "source": "/api/:route*", "destination": "/api?route=:route*" }
+    {
+      "source": "/api/:route*",
+      "destination": "/api?route=:route*"
+    }
   ],
   "headers": [
     {
       "source": "/organizer",
-      "headers": [{ "key": "X-Robots-Tag", "value": "noindex" }]
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex"
+        }
+      ]
     }
-  ]
+  ],
+  "functions": {
+    "api/index.js": {
+      "maxDuration": 60
+    }
+  }
 }

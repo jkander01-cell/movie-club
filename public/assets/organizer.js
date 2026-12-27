@@ -79,6 +79,7 @@ async function load(fillSettings) {
         </div>
         ${!p.date || p.date > state.now ? `<button class="small" data-watched="${p.at}">We already watched it</button>` : ''}
         <span class="note" data-msg="${p.at}"></span>
+        ${quizBlock(p)}
       </div>`).join('')
     : '<div class="note">No picks yet.</div>';
   const msg = (at, t) => { const m = document.querySelector(`[data-msg="${at}"]`); if (m) m.textContent = t; };
@@ -95,6 +96,7 @@ async function load(fillSettings) {
     const at = b.dataset.savedate;
     setDate(at, document.querySelector(`[data-datefor="${at}"]`).value);
   }));
+  wireQuizBlocks();
   $('#picks').querySelectorAll('[data-watched]').forEach((b) => b.addEventListener('click', () => {
     const at = b.dataset.watched;
     const p = state.picks.find((x) => String(x.at) === at);
@@ -161,6 +163,125 @@ $('#eraseAll').addEventListener('click', () => run(async () => {
   $('#result').innerHTML = '';
   $('#announce').classList.add('hidden');
 }));
+
+// ---------- quiz controls ----------
+const quizOpen = new Set();
+const quizEdit = {};   // pick at -> quiz being edited
+
+function quizBlock(p) {
+  const q = state.quizzes?.[p.at];
+  const played = (q?.board || []).filter((b) => b.done).length;
+  const status = !q ? 'Not written yet. It writes itself the first time someone opens it after the watch date.'
+    : q.status === 'live' ? `Live · ${q.total} questions · ${played} played`
+    : q.status === 'needsPlot' ? 'Needs a plot summary (Wikipedia didn\'t have enough). Paste one below.'
+    : q.status === 'error' ? 'Last attempt failed. Try "Write quiz now".' : q.status;
+  const ed = quizEdit[p.at];
+  return `<details class="lb quiz-admin" data-quiz="${p.at}" ${quizOpen.has(String(p.at)) ? 'open' : ''}>
+    <summary><span class="who">Quiz</span><span class="note">${esc(status)}</span></summary>
+    <div class="lb-body">
+      <button class="small" data-qgen="${p.at}">${q?.status === 'live' ? 'Rewrite quiz' : 'Write quiz now'}</button>
+      <label>Paste a plot summary <span class="note">(only if Wikipedia's is missing or thin; 150+ words)</span></label>
+      <textarea rows="4" data-qplot="${p.at}" placeholder="What happens in the movie, start to finish…"></textarea>
+      <button class="small ghost" data-qgenplot="${p.at}">Write quiz from this summary</button>
+      ${q?.status === 'live' ? `<div style="margin-top:10px">
+        ${ed ? '' : `<button class="small ghost" data-qpreview="${p.at}">Preview &amp; edit (spoilers! shows the answers)</button>`}
+        ${played ? `<button class="small ghost" data-qreset="${p.at}">Clear everyone's results</button>` : ''}
+      </div>` : ''}
+      ${ed ? quizEditor(p.at, ed) : ''}
+      <div class="note" data-qmsg="${p.at}"></div>
+    </div></details>`;
+}
+
+function quizEditor(at, quiz) {
+  return `<div class="q-editor">${quiz.questions.map((q, i) => `<div class="q-edit" data-qi="${i}">
+      <div class="note">${i + 1}. ${q.kind === 'beyond' ? 'Beyond the film' : 'Plot'} · tick the right answer</div>
+      <input class="qe-q" value="${esc(q.q)}">
+      ${q.options.map((o, j) => `<div class="inline"><input type="radio" name="qa-${at}-${i}" value="${j}" ${q.answer === j ? 'checked' : ''} style="width:auto"><input class="qe-o" value="${esc(o)}"></div>`).join('')}
+      <input class="qe-x" value="${esc(q.explain || '')}" placeholder="Explanation (optional)">
+      <button class="small ghost" data-qdel="${i}">Remove question</button>
+    </div>`).join('')}
+    ${quiz.deepCut ? `<div class="q-edit"><div class="note">Deep cut (open answer)</div>
+      <input class="qe-dq" value="${esc(quiz.deepCut.q)}">
+      <label class="note">Accepted answers, one per line</label>
+      <textarea class="qe-da" rows="5">${esc(quiz.deepCut.answers.join('\n'))}</textarea></div>` : ''}
+    <button data-qsave="${at}">Save quiz</button> <button class="ghost" data-qcancel="${at}">Cancel</button>
+  </div>`;
+}
+
+function readEditor(at) {
+  const box = document.querySelector(`[data-quiz="${at}"] .q-editor`);
+  const quiz = quizEdit[at];
+  const questions = [...box.querySelectorAll('[data-qi]')].map((el) => {
+    const i = +el.dataset.qi;
+    const checked = el.querySelector('input[type=radio]:checked');
+    return { kind: quiz.questions[i].kind, q: el.querySelector('.qe-q').value, options: [...el.querySelectorAll('.qe-o')].map((x) => x.value),
+      answer: checked ? +checked.value : 0, explain: el.querySelector('.qe-x').value };
+  });
+  const dq = box.querySelector('.qe-dq');
+  const deepCut = dq ? { q: dq.value, answers: box.querySelector('.qe-da').value.split('\n').map((x) => x.trim()).filter(Boolean), explain: quiz.deepCut?.explain || '' } : null;
+  return { questions, deepCut };
+}
+
+function wireQuizBlocks() {
+  const qmsg = (at, t) => { const m = document.querySelector(`[data-qmsg="${at}"]`); if (m) m.textContent = t; };
+  document.querySelectorAll('[data-quiz]').forEach((d) => d.addEventListener('toggle', () => {
+    if (d.open) quizOpen.add(d.dataset.quiz); else quizOpen.delete(d.dataset.quiz);
+  }));
+  const gen = async (at, plot) => {
+    const q = state.quizzes?.[at];
+    const played = (q?.board || []).filter((b) => b.done).length;
+    if (played && !confirm(`${played} ${played === 1 ? 'person has' : 'people have'} already played. Rewriting clears their results. Continue?`)) return;
+    qmsg(at, 'Writing the quiz… about 20 seconds.');
+    try {
+      const r = await admin('quizGenerate', { at, plot });
+      if (played) await admin('quizResetPlays', { at });
+      delete quizEdit[at];
+      await load();
+      qmsg(at, r.ok ? 'Done. The quiz is live.' : (r.quiz?.message || 'That didn\'t work.'));
+    } catch (e) { qmsg(at, e.message); }
+  };
+  document.querySelectorAll('[data-qgen]').forEach((b) => b.addEventListener('click', () => gen(+b.dataset.qgen, '')));
+  document.querySelectorAll('[data-qgenplot]').forEach((b) => b.addEventListener('click', () => {
+    const at = +b.dataset.qgenplot;
+    const plot = document.querySelector(`[data-qplot="${at}"]`).value;
+    if (plot.trim().split(/\s+/).length < 150) { qmsg(at, 'Paste at least 150 words so there is enough to ask about.'); return; }
+    gen(at, plot);
+  }));
+  document.querySelectorAll('[data-qpreview]').forEach((b) => b.addEventListener('click', async () => {
+    const at = +b.dataset.qpreview;
+    if (!confirm('This shows every question and answer. If you are playing too, you will spoil it for yourself. Show anyway?')) return;
+    const r = await admin('quizGet', { at });
+    quizEdit[at] = r.quiz;
+    load();
+  }));
+  document.querySelectorAll('[data-qdel]').forEach((b) => b.addEventListener('click', () => {
+    const at = +b.closest('[data-quiz]').dataset.quiz;
+    const cur = readEditor(at);
+    cur.questions.splice(+b.dataset.qdel, 1);
+    quizEdit[at] = { ...quizEdit[at], ...cur };
+    load();
+  }));
+  document.querySelectorAll('[data-qsave]').forEach((b) => b.addEventListener('click', async () => {
+    const at = +b.dataset.qsave;
+    const q = state.quizzes?.[at];
+    const played = (q?.board || []).filter((x) => x.done).length;
+    if (played && !confirm(`Saving changes clears the results of the ${played} ${played === 1 ? 'person' : 'people'} who already played. Continue?`)) return;
+    try {
+      await admin('quizSave', { at, ...readEditor(at) });
+      if (played) await admin('quizResetPlays', { at });
+      delete quizEdit[at];
+      await load();
+      qmsg(at, 'Saved.');
+    } catch (e) { qmsg(at, e.message); }
+  }));
+  document.querySelectorAll('[data-qcancel]').forEach((b) => b.addEventListener('click', () => { delete quizEdit[+b.dataset.qcancel]; load(); }));
+  document.querySelectorAll('[data-qreset]').forEach((b) => b.addEventListener('click', async () => {
+    const at = +b.dataset.qreset;
+    if (!confirm('Clear everyone\'s quiz results for this movie so they can play again?')) return;
+    await admin('quizResetPlays', { at });
+    load();
+  }));
+}
 
 // ---------- watch dates ----------
 let chosenDates = [];          // 'YYYY-MM-DDTHH:MM'

@@ -13,6 +13,8 @@ export const K = {
   dateVotes: 'mc:datevotes', // hash: voter slug -> JSON { name, dates: [indexes that work], at }
   lock: 'mc:lock',     // short-lived lock so voting can't be closed twice at once
   reviews: 'mc:reviews', // hash: '<pick at>|<member slug>' -> JSON { name, watched, stars, pace, ending, feel: [], rewatch, take, at }
+  quizzes: 'mc:quizzes',   // hash: pick at -> JSON quiz { status, questions, deepCut, source, model }
+  quizPlays: 'mc:quizplays', // hash: '<pick at>|<member slug>' -> JSON play { answers, deep, done, ... }
   outings: 'mc:outings', // hash: BAM screening id -> JSON { film, filmUrl, start, ticket, venue, people: [{ key, name }] }
   picks: 'mc:picks',   // list: newest pick first, JSON
   watch: 'mc:watch',   // hash: member slug -> JSON { name, movies: [] }

@@ -15,6 +15,9 @@ Lives at **majordudemedia.com**.
 - After the watch date, everyone gets a "How was it?" card: half-star rating, pace, ending, how it felt, rewatch, and a one-line hot take, or "I didn't watch it". Other people's answers stay hidden until you answer. Each pick gets a club verdict, and there's a "Log it on Letterboxd" button.
 - A scoreboard shows whose picks the club rates highest, plus a year wrap-up: top rated, most divisive, movies watched, the club's vibe, and how often each person watched.
 - The club's ratings feed back into suggestions: well-rated picks act like watchlist movies, genres that scored badly get pushed down, and if recent picks felt slow it leans livelier.
+- After each movie there's a timed quiz: 8 plot questions and 2 about the director and cast, 20 seconds each, then an open "deep cut" question. Right answers take you deeper (scored in meters), faster answers deeper still, 3 in a row adds a streak bonus, and a deep-cut answer nobody else in the club gave is worth the most. Questions arrive one at a time and are graded on the server, so nobody can peek. Per-movie leaderboard, a copyable score card, and season totals on the scoreboard.
+  - The quiz is written by Google's Gemini (free tier) from the film's Wikipedia plot summary plus TMDB cast and crew data. It writes itself the first time someone opens it after the watch date (about 20 seconds).
+  - If Wikipedia doesn't have a plot yet (common for brand-new films), the organizer page says so and you can paste a summary. The organizer can also rewrite a quiz or preview and edit it (with a spoiler warning).
 - "Go see together" lists what's at BAM now and coming soon, read from bam.org/film and each film's page (real screening times, ticket links, price, which BAM cinema), ranked by the club's taste and skipping movies the club already picked. Tap "I'm in" on a screening and everyone sees who's going; plans show at the top with a ticket link and a "Copy invite" button. A few big releases elsewhere are listed too.
 - Everyone keeps a watchlist. The picker can turn watchlist movies into options with one tap.
 - Anyone can add their Letterboxd username. The site links their profile, shows what the club watched recently (from each person's public Letterboxd diary feed), and flags "Seen by…" on this month's options.
@@ -38,6 +41,8 @@ server/              the handlers (not functions themselves)
   ideas.js           GET/POST /api/ideas   streaming services list / movie ideas for the picker
   letterboxd.js      GET/POST /api/letterboxd  save a username / read someone's recent diary
   review.js          POST /api/review      ratings and answers after a movie
+  quiz.js            POST /api/quiz        the quiz game: status, next question, answer, deep cut
+  quizgen.js         (helper)              writes a quiz from Wikipedia + TMDB with Gemini
   theaters.js        GET/POST /api/theaters  BAM films + screenings / "I'm in" for a screening
   admin.js           POST /api/admin       organizer actions (needs passcode)
 public/              everything the browser loads
@@ -59,6 +64,8 @@ All the API routes run through one function on purpose: Vercel's free Hobby plan
 4. **Environment variables.** Vercel → Settings → Environment Variables, add:
    - `TMDB_API_KEY`: from themoviedb.org → Settings → API (the API Key or the Read Access Token both work). Reuse the one from the old site if you still have it.
    - `ADMIN_PASSCODE`: whatever you want the organizer passcode to be.
+   - `GEMINI_API_KEY`: free key for writing quizzes (an existing key saved as `GOOGLE_API_KEY`, `GOOGLE_GENERATIVE_AI_API_KEY` or `GEMINI_KEY` works too). Go to aistudio.google.com, sign in with a Google account, click "Get API key", then "Create API key". No card needed on the free tier. (Free-tier requests may be used by Google to improve its products; the site only sends movie plot and cast info.)
+   - `GEMINI_MODEL` (optional): pin a specific Gemini model if the default stops working.
    - `WATCH_REGION` (optional): two-letter country code for streaming info. Defaults to `US`.
    - `SHOWTIMES_ZIP` (optional): ZIP code for the showtimes links. Defaults to `11217`.
    - `CLUB_TIMEZONE` (optional): time zone for dates and the deadline. Defaults to `America/New_York`.
